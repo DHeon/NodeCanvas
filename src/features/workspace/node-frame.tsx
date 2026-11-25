@@ -256,11 +256,11 @@ export default function NodeFrame({
           <div
             aria-hidden="true"
             data-zoomed-out-label=""
-            className={`pointer-events-none absolute inset-x-0 bottom-0 grid place-items-center bg-white/90 group-has-[input:focus,textarea:focus]/node:hidden ${bigLabel.caption ? "rounded-b-[inherit]" : "top-0 rounded-[inherit]"}`}
+            className={`pointer-events-none absolute inset-x-0 bottom-0 grid place-items-center bg-white/95 group-has-[input:focus,textarea:focus]/node:hidden ${bigLabel.caption ? "rounded-b-[inherit]" : "top-0 rounded-[inherit]"}`}
             style={{ padding: LABEL_PADDING }}
           >
             <span
-              className={`line-clamp-1 max-w-full text-center font-semibold wrap-anywhere break-keep ${todo?.done ? "text-lichen line-through" : "text-bark"}`}
+              className={`line-clamp-1 max-w-full text-center font-normal tracking-tight text-balance wrap-anywhere break-keep ${todo?.done ? "text-lichen line-through" : "text-bark"}`}
               style={{
                 fontSize: bigLabel.fontSize,
                 lineHeight: LABEL_LINE_HEIGHT,
