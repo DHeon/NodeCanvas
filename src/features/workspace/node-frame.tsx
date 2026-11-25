@@ -7,6 +7,11 @@ import {
 } from "react";
 import { CONNECTION_SIDES } from "./connections";
 import TagPeek from "./tag-peek";
+import {
+  LABEL_LINE_HEIGHT,
+  LABEL_PADDING,
+  zoomedOutLabel,
+} from "./zoomed-out-label";
 import { startsTitleEdit } from "./keyboard-targets";
 import type {
   TagDefinition,
@@ -83,6 +88,7 @@ export default function NodeFrame({
   onToggleTodo,
 }: NodeFrameProps) {
   const tagNames = tags.map((tag) => tag.name).join(", ");
+  const bigLabel = zoomedOutLabel(node, zoom);
   const todo = node.role?.kind === "todo" ? node.role : null;
   const label =
     node.type === "canvas_node"
@@ -245,6 +251,26 @@ export default function NodeFrame({
           {tags.length > 0 && <TagPeek tags={tags} onLens={onTagLens} />}
         </header>
         {children}
+        {/* 축소하면 본문 대신 제목을 크게. 글을 쓰는 동안은 비켜 주고, 입력은 아래 노드가 그대로 받는다. */}
+        {bigLabel && (
+          <div
+            aria-hidden="true"
+            data-zoomed-out-label=""
+            className={`pointer-events-none absolute inset-x-0 bottom-0 grid place-items-center bg-white/90 group-has-[input:focus,textarea:focus]/node:hidden ${bigLabel.caption ? "rounded-b-[inherit]" : "top-0 rounded-[inherit]"}`}
+            style={{ padding: LABEL_PADDING }}
+          >
+            <span
+              className={`line-clamp-1 max-w-full text-center font-semibold wrap-anywhere break-keep ${todo?.done ? "text-lichen line-through" : "text-bark"}`}
+              style={{
+                fontSize: bigLabel.fontSize,
+                lineHeight: LABEL_LINE_HEIGHT,
+                WebkitLineClamp: bigLabel.lines,
+              }}
+            >
+              {bigLabel.text}
+            </span>
+          </div>
+        )}
         <button
           type="button"
           aria-label={`${label} 노드 크기 조절`}
