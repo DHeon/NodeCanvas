@@ -1,6 +1,8 @@
 import { strToU8, zipSync, type Zippable } from "fflate";
 import {
   isEmptyItem,
+  isLooseTodo,
+  todoLabel,
   itemHeading,
   linkText,
   paragraphs,
@@ -109,7 +111,8 @@ export function buildDocx(
     const out: string[] = [];
     const mark = entry.todo ? (entry.todo.done ? "☑ " : "☐ ") : "";
     const title = itemHeading(entry);
-    if (title) out.push(heading(mark + title, level));
+    if (isLooseTodo(entry)) out.push(paragraph(run(mark + todoLabel(entry))));
+    else if (title) out.push(heading(mark + title, level));
     else if (entry.todo) out.push(paragraph(run(`${mark}할 일`, "<w:b/>")));
     switch (entry.type) {
       case "text_node":

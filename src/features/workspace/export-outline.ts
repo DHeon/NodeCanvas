@@ -19,7 +19,8 @@ export type OutlineItem = {
   type: WorkspaceNode["type"];
   /** 노드 제목(앞뒤 공백 없이). 캔버스 노드는 제목이 없어도 기본 이름. */
   title: string;
-  todo: { done: boolean } | null;
+  /** 할 일 역할. inChecklist: 같은 캔버스의 체크리스트 노드와 이어져 그 목록에도 나온다. */
+  todo: { done: boolean; inChecklist: boolean } | null;
   /** 텍스트 노드 본문. */
   text: string;
   /** 링크 노드 주소와, 제목 대신 보일 이름(미리보기 제목·사이트). */
@@ -91,6 +92,11 @@ function section(
     }
   }
 
+  const checklistIds = new Set(
+    ordered.flatMap((node) =>
+      node.type === "checklist_node" ? [node.id] : [],
+    ),
+  );
   const items = ordered.map((node): OutlineItem => {
     const connected = [...(neighbors.get(node.id) ?? [])]
       .sort((a, b) => rank.get(a)! - rank.get(b)!)
@@ -99,7 +105,15 @@ function section(
       id: node.id,
       type: node.type,
       title: node.title.trim(),
-      todo: node.role?.kind === "todo" ? { done: node.role.done } : null,
+      todo:
+        node.role?.kind === "todo"
+          ? {
+              done: node.role.done,
+              inChecklist: [...(neighbors.get(node.id) ?? [])].some((other) =>
+                checklistIds.has(other),
+              ),
+            }
+          : null,
       text: "",
       url: "",
       linkLabel: "",
@@ -149,9 +163,20 @@ function section(
  * 앞 노드의 내용과 섞이지 않게 한다. 없으면 빈 문자열.
  */
 export function itemHeading(item: OutlineItem): string {
+  if (isLooseTodo(item)) return "";
   if (item.title) return item.title;
   if (item.type === "link_node" && item.url) return item.linkLabel;
   return "";
+}
+
+/** 체크리스트에 이어지지 않은 할 일. 소제목 대신 한 줄 체크 항목으로 쓴다. */
+export function isLooseTodo(item: OutlineItem): boolean {
+  return !!item.todo && !item.todo.inChecklist;
+}
+
+/** 한 줄 체크 항목의 글. 제목이 없으면 "할 일". */
+export function todoLabel(item: OutlineItem): string {
+  return item.title || "할 일";
 }
 
 /** 소제목으로 링크 이름을 썼으면 링크 글은 주소로. */

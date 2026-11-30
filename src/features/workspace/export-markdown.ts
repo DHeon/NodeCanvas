@@ -1,6 +1,8 @@
 import { strToU8, zipSync, type Zippable } from "fflate";
 import {
   isEmptyItem,
+  isLooseTodo,
+  todoLabel,
   itemHeading,
   linkText,
   paragraphs,
@@ -51,7 +53,11 @@ function writePage(
   for (const item of section.items) {
     if (isEmptyItem(item)) continue;
     const heading = itemHeading(item);
-    if (heading) blocks.push(`## ${todoMark(item)}${inline(heading)}`);
+    if (isLooseTodo(item))
+      blocks.push(
+        `- [${item.todo!.done ? "x" : " "}] ${inline(todoLabel(item))}`,
+      );
+    else if (heading) blocks.push(`## ${todoMark(item)}${inline(heading)}`);
     else if (item.todo) blocks.push(`## ${todoMark(item)}할 일`);
 
     switch (item.type) {

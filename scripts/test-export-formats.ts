@@ -81,7 +81,7 @@ test("하위 캔버스는 섹션이 되고, 할 일·태그·그룹·연결이 �
   const outline = buildOutline(root, "프로젝트");
   assert.equal(outline.title, "프로젝트");
   const [first, second, third] = outline.items;
-  assert.deepEqual(first.todo, { done: true });
+  assert.deepEqual(first.todo, { done: true, inChecklist: false });
   assert.deepEqual(first.tags, ["중요"]);
   assert.equal(first.group, "준비");
   assert.deepEqual(first.connected, ["옆 노드"]);
@@ -198,11 +198,52 @@ test("할 일·체크리스트·링크·메타 정보는 마크다운 문법으�
       new Map(),
     ),
   )["p.md"] as string;
-  assert.match(md, /## ☐ 할 일\n\n태그: #중요/);
+  assert.match(md, /- \[ \] 할 일\n\n태그: #중요/);
   assert.match(md, /## 준비물\n\n- \[x\] 노트북/);
   assert.match(
     md,
     /## example\.com\n\n\[https:\/\/example\.com\/a b\]\(https:\/\/example\.com\/a%20b\)/,
+  );
+});
+
+test("체크리스트에 연결되지 않은 할 일은 소제목 대신 한 줄 체크 항목으로", () => {
+  const loose = {
+    ...text(0, 0, "임대 계약", "보증금 확인"),
+    role: { kind: "todo", done: true },
+  } as WorkspaceNode;
+  const linked = {
+    ...text(0, 300, "메뉴 정하기"),
+    role: { kind: "todo", done: false },
+  } as WorkspaceNode;
+  const list = {
+    ...at(400, 300),
+    type: "checklist_node",
+    title: "준비",
+    items: [],
+  } as WorkspaceNode;
+  const outline = buildOutline(
+    doc([loose, linked, list], {
+      connections: [
+        {
+          id: id(),
+          source: { nodeId: list.id, side: "left" },
+          target: { nodeId: linked.id, side: "right" },
+        },
+      ],
+    }),
+    "p",
+  );
+  const md = unzipText(buildMarkdownZip(outline, new Map()))["p.md"] as string;
+  assert.match(md, /\n- \[x\] 임대 계약\n\n보증금 확인\n/);
+  assert.doesNotMatch(md, /## ☑ 임대 계약/);
+  assert.match(md, /## ☐ 메뉴 정하기/);
+  const body = strFromU8(
+    unzipSync(buildDocx(outline, new Map()))["word/document.xml"],
+  );
+  assert.match(body, /<w:p><w:r><w:t xml:space="preserve">☑ 임대 계약</);
+  assert.match(
+    body,
+    /Heading1"\/><\/w:pPr><w:r><w:t xml:space="preserve">☐ 메뉴 정하기</,
   );
 });
 
@@ -281,7 +322,7 @@ test("docx는 워드가 여는 기본 파트를 갖고, 제목·장절·본문·
     body,
     /<w:pStyle w:val="Title"\/><\/w:pPr><w:r><w:t xml:space="preserve">보고서</,
   );
-  assert.match(body, /Heading1"\/>[\s\S]*☑ 할 일/);
+  assert.match(body, /<w:p><w:r><w:t xml:space="preserve">☑ 할 일</);
   assert.match(body, /Heading1"\/>[\s\S]*2장 &lt;조사&gt;/);
   assert.match(body, /Heading2"\/>[\s\S]*세부 &amp; 내용/);
   // 본문 폭(A4, 여백 2.54cm)에 맞춰 줄인다.
