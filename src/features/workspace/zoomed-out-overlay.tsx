@@ -1,11 +1,10 @@
-import type { ComponentType } from "react";
+import type { ComponentType, CSSProperties } from "react";
 import { connectionColor } from "./connection-colors";
 import { CanvasIcon, ChecklistIcon, LinkIcon } from "./icons";
-import { MAX_TAG_DOTS } from "./tag-peek";
 import type { TagDefinition, WorkspaceNode } from "./types";
 import { LABEL_LINE_HEIGHT, type ZoomedOutLabel } from "./zoomed-out-label";
 
-/** 색 막대를 나눠 칠할 태그 수. 더 많으면 앞의 것만 칠한다(점 줄에 +N으로 남는다). */
+/** 색 막대를 나눠 칠할 태그 수. 더 많으면 앞의 것만 칠한다(확대하면 노드 머리에 모두 보인다). */
 const MAX_STRIPE_PARTS = 4;
 
 const TYPE_ICONS: Partial<
@@ -27,7 +26,7 @@ type Props = {
 
 /**
  * 축소한 화면에서 노드 본문 대신 보이는 요약: 제목, 할 일 동그라미·종류 아이콘, 태그 색.
- * 태그 색은 왼쪽 안쪽의 막대(태그마다 나눠 칠함)와 제목 아래 점으로 보여 멀리서도 묶음이 보인다.
+ * 태그 색은 왼쪽 안쪽의 막대(태그마다 나눠 칠함)로 보여 멀리서도 묶음이 보인다.
  * 화면용 그림이라 읽기 도구에는 숨기고(노드 aria-label이 같은 내용을 읽는다), 입력도 받지 않는다.
  */
 export default function ZoomedOutOverlay({ node, label, tags }: Props) {
@@ -36,40 +35,31 @@ export default function ZoomedOutOverlay({ node, label, tags }: Props) {
     node.type === "link_node" && label.caption
       ? undefined
       : TYPE_ICONS[node.type];
-  const { padding, stripe, dot, fontSize } = label;
+  const { padding, stripe, fontSize } = label;
   const glyph = fontSize * 0.82;
 
-  const dots = tags.length > 0 && (
-    <span
-      className="flex shrink-0 items-center"
-      style={{ gap: dot * 0.5, height: dot }}
-    >
-      {tags.slice(0, MAX_TAG_DOTS).map((tag) => (
-        <span
-          key={tag.id}
-          data-zoomed-tag-dot=""
-          className="shrink-0 rounded-full"
-          style={{
-            width: dot,
-            height: dot,
-            backgroundColor: connectionColor(tag.color).value,
-          }}
-        />
-      ))}
-      {tags.length > MAX_TAG_DOTS && (
-        <span
-          className="text-lichen tabular-nums"
-          style={{ fontSize: dot * 1.4, lineHeight: 1 }}
-        >
-          +{tags.length - MAX_TAG_DOTS}
-        </span>
-      )}
-    </span>
-  );
+  const stripeParts = tags.slice(0, MAX_STRIPE_PARTS);
+  /** 태그마다 나눠 칠한 세로 막대. 카드에서는 왼쪽 안쪽 전체 높이, 띠에서는 글자 높이만큼. */
+  const stripeBar = (style: CSSProperties) =>
+    stripeParts.length > 0 && (
+      <span
+        className="flex shrink-0 flex-col"
+        style={{ width: stripe, gap: stripe * 0.5, ...style }}
+      >
+        {stripeParts.map((tag) => (
+          <span
+            key={tag.id}
+            data-zoomed-stripe-part=""
+            className="min-h-0 flex-1 rounded-full"
+            style={{ backgroundColor: connectionColor(tag.color).value }}
+          />
+        ))}
+      </span>
+    );
 
   const title = label.showText && (
     <span
-      className={`line-clamp-1 min-w-0 text-left font-normal tracking-tight text-pretty wrap-anywhere break-keep ${todo?.done ? "text-lichen line-through decoration-lichen" : "text-bark"}`}
+      className={`line-clamp-1 min-w-0 text-center font-normal tracking-tight text-balance wrap-anywhere break-keep ${todo?.done ? "text-lichen line-through decoration-lichen" : "text-bark"}`}
       style={{
         fontSize,
         lineHeight: LABEL_LINE_HEIGHT,
@@ -119,54 +109,40 @@ export default function ZoomedOutOverlay({ node, label, tags }: Props) {
       <div
         aria-hidden="true"
         data-zoomed-out-label=""
-        className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center rounded-b-[inherit] bg-white/95 group-has-[input:focus,textarea:focus]/node:hidden"
+        className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-center rounded-b-[inherit] bg-white/95 group-has-[input:focus,textarea:focus]/node:hidden"
         style={{
           gap: padding * 0.7,
           padding: `${padding * 0.7}px ${padding}px`,
         }}
       >
-        {dots}
+        {stripeBar({ alignSelf: "stretch" })}
         {title}
       </div>
     );
 
-  const stripeParts = tags.slice(0, MAX_STRIPE_PARTS);
+  const side = stripeParts.length
+    ? padding * 0.55 + stripe + padding * 0.75
+    : padding;
   return (
     <div
       aria-hidden="true"
       data-zoomed-out-label=""
-      className="pointer-events-none absolute inset-0 flex flex-col justify-between rounded-[inherit] bg-white group-has-[input:focus,textarea:focus]/node:hidden"
+      className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center rounded-[inherit] bg-white group-has-[input:focus,textarea:focus]/node:hidden"
       style={{
+        // 막대가 있으면 양쪽 여백을 같게 넓혀 제목이 카드 한가운데에 오게 한다.
         padding,
-        paddingLeft: stripeParts.length
-          ? padding * 0.55 + stripe + padding * 0.75
-          : padding,
+        paddingLeft: side,
+        paddingRight: side,
         gap: padding * 0.6,
       }}
     >
-      {stripeParts.length > 0 && (
-        <span
-          className="absolute flex flex-col"
-          style={{
-            left: padding * 0.55,
-            top: padding,
-            bottom: padding,
-            width: stripe,
-            gap: stripe * 0.5,
-          }}
-        >
-          {stripeParts.map((tag) => (
-            <span
-              key={tag.id}
-              data-zoomed-stripe-part=""
-              className="min-h-0 flex-1 rounded-full"
-              style={{ backgroundColor: connectionColor(tag.color).value }}
-            />
-          ))}
-        </span>
-      )}
-      {title || <span />}
-      {dots}
+      {stripeBar({
+        position: "absolute",
+        left: padding * 0.55,
+        top: padding,
+        bottom: padding,
+      })}
+      {title}
     </div>
   );
 }

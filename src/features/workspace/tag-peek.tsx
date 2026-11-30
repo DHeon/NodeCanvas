@@ -13,7 +13,7 @@ import { connectionColor } from "./connection-colors";
 import { SearchIcon } from "./icons";
 import type { TagDefinition } from "./types";
 
-export const MAX_TAG_DOTS = 3;
+const MAX_TAG_DOTS = 3;
 const GAP = 8;
 /** 이보다 오래 누르고 있다 떼면 "잡기"로 보고 미리보기를 열지 않는다. */
 const QUICK_PRESS_MS = 350;

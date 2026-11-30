@@ -56,22 +56,13 @@ test("화면에서 9px보다 작아질 만큼 작은 노드는 글자를 줄이�
   assert.equal(tiny.showText, false);
 });
 
-test("여백·색 막대·점은 화면 기준 크기지만 노드보다 커지지 않는다", () => {
-  const label = zoomedOutLabel(text("제목"), 0.5, 2)!;
+test("여백·색 막대는 화면 기준 크기지만 노드보다 커지지 않는다", () => {
+  const label = zoomedOutLabel(text("제목"), 0.5)!;
   assert.ok(Math.abs(label.padding * 0.5 - 10) < 1e-9);
   assert.ok(Math.abs(label.stripe * 0.5 - 4) < 1e-9);
-  assert.ok(Math.abs(label.dot * 0.5 - 8) < 1e-9);
-  const far = zoomedOutLabel(text("제목"), 0.05, 2)!;
+  const far = zoomedOutLabel(text("제목"), 0.05)!;
   assert.ok(far.padding <= 320 * 0.08);
   assert.ok(far.stripe <= 320 * 0.03);
-  assert.ok(far.dot <= 220 * 0.15);
-});
-
-test("태그 점 줄만큼 제목이 쓸 높이가 줄어든다", () => {
-  const plain = zoomedOutLabel({ ...text("제목"), height: 120 }, 0.5)!;
-  const tagged = zoomedOutLabel({ ...text("제목"), height: 120 }, 0.5, 3)!;
-  // 줄 수가 줄거나(두 줄 모드면) 글자가 작아진다: 제목이 차지하는 높이가 줄어든다.
-  assert.ok(tagged.lines * tagged.fontSize < plain.lines * plain.fontSize);
 });
 
 test("제목이 없는 텍스트 노드는 본문의 첫 줄을 쓴다", () => {
@@ -168,11 +159,23 @@ function overlayOf(
   return at < 0 ? "" : html.slice(at);
 }
 
-test("축소하면 태그 색을 나눠 칠한 막대와 점을 그린다", () => {
+test("축소하면 태그 색은 나눠 칠한 막대로만 보이고 점은 그리지 않는다", () => {
   const overlay = overlayOf(text("회의 메모"), 0.4, tagDefs);
   assert.equal(overlay.match(/data-zoomed-stripe-part/g)?.length, 2);
-  assert.equal(overlay.match(/data-zoomed-tag-dot/g)?.length, 2);
+  assert.doesNotMatch(overlay, /data-zoomed-tag-dot/);
   assert.match(overlay, /회의 메모/);
+});
+
+test("그림 아래 띠에도 태그 색 막대가 짧게 붙는다", () => {
+  const image: WorkspaceNode = {
+    ...base,
+    type: "image_node",
+    title: "사진",
+    image: { id: "i", width: 10, height: 10, byteLength: 1 },
+  };
+  const overlay = overlayOf(image, 0.4, tagDefs);
+  assert.equal(overlay.match(/data-zoomed-stripe-part/g)?.length, 2);
+  assert.doesNotMatch(overlay, /data-zoomed-tag-dot/);
 });
 
 test("축소 화면에도 할 일 동그라미와 노드 종류 아이콘이 남는다", () => {
@@ -194,12 +197,27 @@ test("축소 화면에도 할 일 동그라미와 노드 종류 아이콘이 남
 });
 
 test("한 줄만 들어갈 때 9px 이상으로 두 줄이 되면 글자를 줄여 두 줄을 쓴다", () => {
-  const label = zoomedOutLabel(text("졸업 프로젝트 주제"), 0.22, 1)!;
+  const label = zoomedOutLabel(
+    { ...text("졸업 프로젝트 주제"), height: 120 },
+    0.3,
+  )!;
   assert.equal(label.lines, 2);
-  assert.ok(label.fontSize * 0.22 >= 9);
+  assert.ok(label.fontSize * 0.3 >= 9);
+  assert.ok(label.fontSize * 0.3 < 14);
   assert.equal(label.showText, true);
   // 이미 두 줄 이상 들어가면 화면 14px 그대로다.
-  const near = zoomedOutLabel(text("제목"), 0.4, 1)!;
+  const near = zoomedOutLabel(text("제목"), 0.4)!;
   assert.ok(near.lines >= 2);
   assert.ok(Math.abs(near.fontSize * 0.4 - 14) < 1e-9);
+});
+
+test("축소 제목은 카드 가로·세로 가운데에 놓인다(색 막대가 있어도 좌우 여백이 같다)", () => {
+  const overlay = overlayOf(text("회의 메모"), 0.4, tagDefs);
+  const box = overlay.slice(0, overlay.indexOf(">"));
+  assert.match(box, /items-center/);
+  assert.match(box, /justify-center/);
+  const left = /padding-left:([\d.]+)px/.exec(box)?.[1];
+  const right = /padding-right:([\d.]+)px/.exec(box)?.[1];
+  assert.ok(left && left === right);
+  assert.match(overlay, /text-center/);
 });
