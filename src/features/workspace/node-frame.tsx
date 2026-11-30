@@ -85,7 +85,7 @@ export default function NodeFrame({
   onToggleTodo,
 }: NodeFrameProps) {
   const tagNames = tags.map((tag) => tag.name).join(", ");
-  const bigLabel = zoomedOutLabel(node, zoom, tags.length);
+  const bigLabel = zoomedOutLabel(node, zoom);
   const todo = node.role?.kind === "todo" ? node.role : null;
   const label =
     node.type === "canvas_node"
