@@ -207,6 +207,49 @@ function roundedPolyline(points: Point[]): string {
   return `${path} L ${last.x} ${last.y}`;
 }
 
+const CURVE_SAMPLES = 32;
+
+/** getStyledConnectionPath와 같은 모양을 꺾은선 점 목록으로(교차 판정용). 90도 선의 둥근 모서리는 무시한다. */
+export function getConnectionPolyline(
+  style: ConnectionLineStyle | undefined,
+  start: Point,
+  end: Point,
+  sourceSide: ConnectionSide,
+  targetSide?: ConnectionSide,
+): Point[] {
+  if (style === "orthogonal")
+    return orthogonalPoints(start, end, sourceSide, targetSide);
+  const length = Math.min(
+    160,
+    Math.max(30, Math.hypot(end.x - start.x, end.y - start.y) * 0.3),
+  );
+  const source = directions[sourceSide];
+  const target = targetSide ? directions[targetSide] : { x: 0, y: 0 };
+  const c1 = {
+    x: start.x + source.x * length,
+    y: start.y + source.y * length,
+  };
+  const c2 = { x: end.x + target.x * length, y: end.y + target.y * length };
+  const points: Point[] = [];
+  for (let index = 0; index <= CURVE_SAMPLES; index++) {
+    const t = index / CURVE_SAMPLES;
+    const u = 1 - t;
+    points.push({
+      x:
+        u * u * u * start.x +
+        3 * u * u * t * c1.x +
+        3 * u * t * t * c2.x +
+        t * t * t * end.x,
+      y:
+        u * u * u * start.y +
+        3 * u * u * t * c1.y +
+        3 * u * t * t * c2.y +
+        t * t * t * end.y,
+    });
+  }
+  return points;
+}
+
 /** 캔버스의 선 모양 설정에 따라 곡선 또는 90도로 꺾이는 경로. */
 export function getStyledConnectionPath(
   style: ConnectionLineStyle | undefined,

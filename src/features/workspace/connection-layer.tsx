@@ -18,6 +18,8 @@ type ConnectionLayerProps = {
   onSelect: (connectionId: string) => void;
   /** 검색에서 흐려진 노드. 양 끝이 모두 흐려진 선도 흐린다. */
   dimmedNodeIds?: ReadonlySet<string>;
+  /** 칼질에 걸려 손을 떼면 끊길 연결선. */
+  cutIds?: ReadonlySet<string>;
 };
 
 export default function ConnectionLayer({
@@ -29,6 +31,7 @@ export default function ConnectionLayer({
   zoom,
   onSelect,
   dimmedNodeIds,
+  cutIds,
 }: ConnectionLayerProps) {
   const nodesById = new Map(nodes.map((node) => [node.id, node]));
   const draftSource = draft ? nodesById.get(draft.source.nodeId) : undefined;
@@ -55,6 +58,7 @@ export default function ConnectionLayer({
         const selected = connection.id === selectedConnectionId;
         const dimmed =
           !!dimmedNodeIds?.has(source.id) && !!dimmedNodeIds.has(target.id);
+        const cut = !!cutIds?.has(connection.id);
         const color = connectionColor(connection.color);
         const path = getStyledConnectionPath(
           canvas.lineStyle,
@@ -67,7 +71,8 @@ export default function ConnectionLayer({
           <g
             key={connection.id}
             className="group/connection transition-opacity"
-            opacity={dimmed ? 0.25 : undefined}
+            opacity={cut ? 0.3 : dimmed ? 0.25 : undefined}
+            data-cut={cut || undefined}
           >
             {/* 실제 선보다 넓은 투명 영역으로 선택한다. 빈 SVG 영역은 클릭을 막지 않는다. */}
             <path
@@ -85,7 +90,8 @@ export default function ConnectionLayer({
               }
               style={{ pointerEvents: draft ? "none" : "stroke" }}
               onPointerDown={(event) => {
-                if (event.button !== 0 || draft) return;
+                // Ctrl을 누르면 선 위에서도 칼질을 시작하도록 캔버스로 넘긴다.
+                if (event.button !== 0 || draft || event.ctrlKey) return;
                 event.preventDefault();
                 event.stopPropagation();
                 onSelect(connection.id);
@@ -120,6 +126,7 @@ export default function ConnectionLayer({
               d={path}
               stroke={color.value}
               strokeWidth={selected ? 3 : 2}
+              strokeDasharray={cut ? "4 4" : undefined}
               strokeLinecap="round"
               strokeLinejoin="round"
               vectorEffect="non-scaling-stroke"
