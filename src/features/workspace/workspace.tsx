@@ -155,6 +155,7 @@ import {
   facingSide,
   positionForPort,
 } from "./connections";
+import { findCutConnections } from "./connection-cut";
 import {
   createWorkspaceHistory,
   workspaceHistoryReducer,
@@ -254,7 +255,20 @@ type Gesture =
       last: Point;
       zoom: number;
       limitHit: boolean;
+    }
+  | {
+      // 칼: Ctrl을 누른 채 빈 곳을 그어 지나간 연결선을 한 번에 끊는다.
+      kind: "cut";
+      pointerId: number;
+      startPointer: Point;
+      points: Point[];
+      hits: Set<string>;
     };
+
+/** Ctrl을 누르고 있을 때의 칼 모양 포인터. 칼끝(왼쪽 아래)이 클릭 지점이다. */
+const KNIFE_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(
+  "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'><path d='M2 22 12.5 8.5 15.5 11.5Z' fill='#fff' stroke='#30382d' stroke-width='1.4' stroke-linejoin='round'/><path d='M13 8 18 3 21 6 16 11Z' fill='#30382d' stroke='#30382d' stroke-width='1.4' stroke-linejoin='round'/></svg>",
+)}") 2 22, crosshair`;
 
 // 화면 기준 거리. 캔버스 단위로는 zoom으로 나눈다.
 const DRAW_MIN_DISTANCE = 1.5;
@@ -549,6 +563,11 @@ export default function Workspace({
   }
   const [isPanning, setIsPanning] = useState(false); //드래그 상태따라 커서 변경
   const [spaceHeld, setSpaceHeld] = useState(false);
+  const [ctrlHeld, setCtrlHeld] = useState(false);
+  const [cutDraft, setCutDraft] = useState<{
+    points: Point[];
+    hits: ReadonlySet<string>;
+  } | null>(null);
   const spaceHeldRef = useRef(false);
 
   // 노드 검색. 검색은 문서를 바꾸지 않으므로 실행 취소 이력에 남지 않는다.
@@ -598,6 +617,7 @@ export default function Workspace({
     setSelectionRect(null);
     setConnectionDraft(null);
     setDrawDraft(null);
+    setCutDraft(null);
     setJoinTargetId(null);
 
     if (
@@ -860,6 +880,24 @@ export default function Workspace({
     };
   }, []);
 
+  // Ctrl을 누르고 있는 동안 포인터를 칼 모양으로 보여 준다.
+  useEffect(() => {
+    function sync(event: KeyboardEvent) {
+      setCtrlHeld(event.ctrlKey);
+    }
+    function reset() {
+      setCtrlHeld(false);
+    }
+    window.addEventListener("keydown", sync);
+    window.addEventListener("keyup", sync);
+    window.addEventListener("blur", reset);
+    return () => {
+      window.removeEventListener("keydown", sync);
+      window.removeEventListener("keyup", sync);
+      window.removeEventListener("blur", reset);
+    };
+  }, []);
+
   // Space를 누르고 있는 동안 왼쪽 드래그는 화면 이동이 된다(입력 중에는 제외).
   useEffect(() => {
     function isTyping(target: EventTarget | null) {
@@ -976,8 +1014,36 @@ export default function Workspace({
     setSelectedConnectionId(connectionId);
   }
 
+  /** Ctrl + 빈 곳(연결선 위 포함) 드래그: 칼로 그은 자리를 지나는 연결선을 끊는다. */
+  function startCut(event: ReactPointerEvent<HTMLDivElement>) {
+    const viewport = viewportRef.current;
+    const point = getCanvasPoint(event.clientX, event.clientY);
+    if (!viewport || !point) return;
+    event.preventDefault();
+    viewport.focus({ preventScroll: true });
+    viewport.setPointerCapture(event.pointerId);
+    gestureRef.current = {
+      kind: "cut",
+      pointerId: event.pointerId,
+      startPointer: { x: event.clientX, y: event.clientY },
+      points: [point],
+      hits: new Set(),
+    };
+    setCutDraft({ points: [point], hits: new Set() });
+  }
+
   function startMarquee(event: ReactPointerEvent<HTMLDivElement>) {
     const viewport = viewportRef.current;
+    if (
+      event.button === 0 &&
+      event.ctrlKey &&
+      !gestureRef.current &&
+      event.target instanceof Element &&
+      !event.target.closest("[data-node-id]")
+    ) {
+      startCut(event);
+      return;
+    }
     if (
       event.button !== 0 ||
       gestureRef.current ||
@@ -1191,6 +1257,9 @@ export default function Workspace({
           gesture.points = [];
         } else if (gesture.kind === "erase") {
           dispatchHistory({ type: "cancel" });
+        } else if (gesture.kind === "cut") {
+          // 끊지 않고 칼질을 버린다.
+          gesture.hits.clear();
         }
         clearGesture();
       } else if (searchOpen) {
@@ -1697,6 +1766,30 @@ export default function Workspace({
       return;
     }
 
+    if (gesture.kind === "cut") {
+      const pointer = getCanvasPoint(event.clientX, event.clientY);
+      const last = gesture.points.at(-1);
+      if (!pointer || !last) return;
+      if (
+        Math.hypot(pointer.x - last.x, pointer.y - last.y) * camera.zoom <
+        DRAW_MIN_DISTANCE
+      )
+        return;
+      gesture.points.push(pointer);
+      // 새로 그은 한 토막만 아직 안 걸린 선과 비교한다.
+      for (const id of findCutConnections(
+        workspace.nodes,
+        workspace.connections.filter(
+          (connection) => !gesture.hits.has(connection.id),
+        ),
+        workspace.canvas.lineStyle,
+        [last, pointer],
+      ))
+        gesture.hits.add(id);
+      setCutDraft({ points: [...gesture.points], hits: new Set(gesture.hits) });
+      return;
+    }
+
     if (gesture.kind === "marquee") {
       if (!gesture.moved && Math.hypot(deltaX, deltaY) < 3) return;
       gesture.moved = true;
@@ -1904,6 +1997,24 @@ export default function Workspace({
           });
         }
       }
+    }
+
+    if (
+      gesture.kind === "cut" &&
+      event.type === "pointerup" &&
+      gesture.hits.size
+    ) {
+      const hits = new Set(gesture.hits);
+      if (selectedConnectionId && hits.has(selectedConnectionId))
+        setSelectedConnectionId(null);
+      setWorkspace((current) => {
+        const connections = current.connections.filter(
+          (connection) => !hits.has(connection.id),
+        );
+        return connections.length === current.connections.length
+          ? current
+          : { ...current, connections };
+      });
     }
 
     clearGesture();
@@ -3654,11 +3765,13 @@ export default function Workspace({
               ? "grabbing"
               : spaceHeld
                 ? "grab"
-                : connectionDraft || tool === "pen"
-                  ? "crosshair"
-                  : tool === "eraser"
-                    ? "none"
-                    : "default",
+                : cutDraft || (ctrlHeld && tool === "select" && !playback)
+                  ? KNIFE_CURSOR
+                  : connectionDraft || tool === "pen"
+                    ? "crosshair"
+                    : tool === "eraser"
+                      ? "none"
+                      : "default",
           }}
           role="region"
           aria-roledescription="캔버스"
@@ -3666,6 +3779,7 @@ export default function Workspace({
           onPointerDownCapture={startPan}
           onPointerDown={tool === "select" ? startMarquee : startDrawing}
           onPointerMove={(event) => {
+            if (event.ctrlKey !== ctrlHeld) setCtrlHeld(event.ctrlKey);
             lastPointerRef.current = {
               clientX: event.clientX,
               clientY: event.clientY,
@@ -3743,6 +3857,7 @@ export default function Workspace({
               zoom={camera.zoom}
               onSelect={selectConnection}
               dimmedNodeIds={dimmedNodeIds}
+              cutIds={cutDraft?.hits}
             />
 
             {shown.nodes.map((node) => {
@@ -3830,6 +3945,28 @@ export default function Workspace({
                 />
               );
             })}
+            {cutDraft && cutDraft.points.length > 1 && (
+              <svg
+                aria-hidden="true"
+                className="pointer-events-none absolute top-0 left-0 z-20 overflow-visible"
+                width={1}
+                height={1}
+                fill="none"
+              >
+                <polyline
+                  data-cut-line=""
+                  points={cutDraft.points
+                    .map((point) => `${point.x},${point.y}`)
+                    .join(" ")}
+                  stroke="var(--color-bark-soft)"
+                  strokeWidth={1.5}
+                  strokeDasharray="6 4"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  vectorEffect="non-scaling-stroke"
+                />
+              </svg>
+            )}
             {selectionRect && (
               <div
                 aria-hidden="true"

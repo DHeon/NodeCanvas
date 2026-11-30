@@ -35,6 +35,7 @@ import * as drawing from "../src/features/workspace/drawing";
 import * as groupOps from "../src/features/workspace/groups";
 import * as clipOps from "../src/features/workspace/node-clipboard";
 import * as keyTargets from "../src/features/workspace/keyboard-targets";
+import { findCutConnections } from "../src/features/workspace/connection-cut";
 import {
   resolveWorkspacePath,
   updateWorkspaceAtPath,
@@ -194,6 +195,7 @@ const names = [
   "selectNode",
   "selectConnection",
   "startMarquee",
+  "startCut",
   "beginTextEdit",
   "endTextEdit",
   "undo",
@@ -341,6 +343,7 @@ type TestState = {
   viewer?: string | null;
   copiedText?: string | null;
   active?: unknown;
+  cut?: { points: Point[]; hits: ReadonlySet<string> } | null;
 };
 type Handlers = Record<string, (...args: unknown[]) => unknown>;
 const factory = new Function(
@@ -364,6 +367,7 @@ const factory = new Function(
   "groupOps",
   "clipOps",
   "keyTargets",
+  "findCutConnections",
   `
   const { canJoinByDrag, groupAtPoint, joinGroup, groupNodes, ungroupNodes, renameGroup } = groupOps;
   const { selectedGroupIds, makeClip, pasteClip, PASTE_ERROR_NOTICES, textClip } = clipOps;
@@ -445,6 +449,7 @@ const factory = new Function(
   const setEraserPointer = () => {};
   const changeTool = next => { state.calls.push("tool:" + next); };
   const setDrawDraft = () => {};
+  const setCutDraft = value => { state.cut = value; };
   const spaceHeldRef = { current: state.spaceHeld };
   const setNotice = message => { state.calls.push("notice:" + message); };
   ${compiled}
@@ -515,6 +520,7 @@ function setup(selected: string[] = []) {
         groupOps,
         clipOps,
         keyTargets,
+        findCutConnections,
       )[name](...args);
     },
   };
@@ -572,6 +578,79 @@ test("양방향 박스 선택은 카메라 좌표를 환산하고 문서를 변�
     assert.equal(h.state.history.past.length, 0);
     assert.equal(h.state.captured, false);
   }
+});
+
+// a 오른쪽(420,210) → b 왼쪽(600,470). 캔버스 x=510 세로선은 이 선을 지난다.
+// 화면 좌표 = 캔버스 × 0.5 + (뷰포트 10 + 카메라 10, 20 + 20).
+function withCutTargets(h: ReturnType<typeof setup>) {
+  h.state.history = createWorkspaceHistory({
+    ...fixture(),
+    connections: [
+      {
+        id: "ab",
+        source: { nodeId: "a", side: "right" },
+        target: { nodeId: "b", side: "left" },
+      },
+      {
+        id: "bc",
+        source: { nodeId: "b", side: "right" },
+        target: { nodeId: "c", side: "left" },
+      },
+    ],
+  });
+}
+const cutStart = { clientX: 275, clientY: 40, ctrlKey: true };
+const cutEnd = { clientX: 275, clientY: 390, ctrlKey: true };
+
+test("Ctrl을 누른 채 빈 곳을 그으면 지나간 연결선만 한 번에 끊긴다", () => {
+  const h = setup();
+  withCutTargets(h);
+  h.state.selectedConnection = "ab";
+  h.call("startMarquee", pointer(cutStart));
+  assert.equal((h.gestureRef.current as { kind: string }).kind, "cut");
+  h.call("moveGesture", pointer({ clientX: 275, clientY: 200, ctrlKey: true }));
+  h.call("moveGesture", pointer(cutEnd));
+  // 끄는 동안에는 미리보기만 바뀌고 문서는 그대로다.
+  assert.deepEqual([...(h.state.cut?.hits ?? [])], ["ab"]);
+  assert.equal(h.state.history.present.connections.length, 2);
+  h.call("endGesture", {
+    ...pointer({ ...cutEnd, buttons: 0 }),
+    type: "pointerup",
+  });
+  assert.deepEqual(
+    h.state.history.present.connections.map((connection) => connection.id),
+    ["bc"],
+  );
+  assert.equal(h.state.history.past.length, 1);
+  assert.equal(h.state.selectedConnection, null);
+  assert.equal(h.state.cut, null);
+  assert.equal(h.state.captured, false);
+  // 선택은 그대로다(박스 선택처럼 비우지 않는다).
+  assert.deepEqual(h.state.selected, []);
+});
+
+test("칼질 중 Esc를 누르면 끊지 않는다", () => {
+  const h = setup();
+  withCutTargets(h);
+  h.call("startMarquee", pointer(cutStart));
+  h.call("moveGesture", pointer(cutEnd));
+  h.call("handleWorkspaceKeyDown", key("Escape"));
+  h.call("endGesture", {
+    ...pointer({ ...cutEnd, buttons: 0 }),
+    type: "pointerup",
+  });
+  assert.equal(h.state.history.present.connections.length, 2);
+  assert.equal(h.state.history.past.length, 0);
+});
+
+test("Ctrl을 눌러도 노드 위에서 시작하면 칼질이 아니다", () => {
+  const h = setup();
+  withCutTargets(h);
+  h.call(
+    "startMarquee",
+    pointer({ ...cutStart, target: new TestElement(false, true) }),
+  );
+  assert.equal(h.gestureRef.current, null);
 });
 
 test("네 방향 연결점과 곡선은 노드의 현재 좌표·크기에서 계산한다", () => {

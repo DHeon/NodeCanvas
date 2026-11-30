@@ -36,6 +36,7 @@ const groups: { title: string; items: [string, string][] }[] = [
       ["방향키", "선택한 노드 이동 (Shift: 크게)"],
       ["Enter / F2", "노드 제목 편집"],
       ["X / Delete", "선택 삭제"],
+      ["Ctrl + 드래그 (빈 곳)", "칼로 그어 연결선 끊기"],
       ["Ctrl + Z / Ctrl + Y", "실행 취소 / 다시 실행"],
       ["Ctrl + S", "지금 저장"],
     ],
