@@ -39,12 +39,39 @@ test("화면에서 14px로 읽히는 크기다", () => {
   assert.ok(Math.abs(label.fontSize * 0.4 - 14) < 1e-9);
 });
 
-test("아주 작게 축소하면 글자가 노드를 넘지 않게 제한하고 한 줄은 남긴다", () => {
-  const label = zoomedOutLabel(text("제목"), 0.1)!;
+test("글자가 노드를 넘지 않게 제한하고 한 줄은 남긴다", () => {
+  const label = zoomedOutLabel(text("제목"), 0.2)!;
   assert.ok(label.fontSize <= 320 / 6);
-  const small = zoomedOutLabel({ ...text("제목"), height: 80 }, 0.1)!;
+  const small = zoomedOutLabel({ ...text("제목"), height: 80 }, 0.2)!;
   assert.equal(small.lines, 1);
   assert.ok(small.fontSize * 1.3 <= 80);
+});
+
+test("화면에서 9px보다 작아질 만큼 작은 노드는 글자를 줄이지 않고 숨긴다", () => {
+  assert.equal(zoomedOutLabel(text("제목"), 0.4)!.showText, true);
+  const far = zoomedOutLabel(text("제목"), 0.1)!;
+  assert.equal(far.showText, false);
+  assert.equal(far.text, "제목");
+  const tiny = zoomedOutLabel({ ...text("제목"), width: 60, height: 40 }, 0.4)!;
+  assert.equal(tiny.showText, false);
+});
+
+test("여백·색 막대·점은 화면 기준 크기지만 노드보다 커지지 않는다", () => {
+  const label = zoomedOutLabel(text("제목"), 0.5, 2)!;
+  assert.ok(Math.abs(label.padding * 0.5 - 10) < 1e-9);
+  assert.ok(Math.abs(label.stripe * 0.5 - 4) < 1e-9);
+  assert.ok(Math.abs(label.dot * 0.5 - 8) < 1e-9);
+  const far = zoomedOutLabel(text("제목"), 0.05, 2)!;
+  assert.ok(far.padding <= 320 * 0.08);
+  assert.ok(far.stripe <= 320 * 0.03);
+  assert.ok(far.dot <= 220 * 0.15);
+});
+
+test("태그 점 줄만큼 제목이 쓸 높이가 줄어든다", () => {
+  const plain = zoomedOutLabel({ ...text("제목"), height: 120 }, 0.5)!;
+  const tagged = zoomedOutLabel({ ...text("제목"), height: 120 }, 0.5, 3)!;
+  // 줄 수가 줄거나(두 줄 모드면) 글자가 작아진다: 제목이 차지하는 높이가 줄어든다.
+  assert.ok(tagged.lines * tagged.fontSize < plain.lines * plain.fontSize);
 });
 
 test("제목이 없는 텍스트 노드는 본문의 첫 줄을 쓴다", () => {
@@ -53,7 +80,9 @@ test("제목이 없는 텍스트 노드는 본문의 첫 줄을 쓴다", () => {
     "첫 줄",
   );
   assert.equal(zoomedOutLabel(text("제목", "첫 줄"), 0.4)!.text, "제목");
-  assert.equal(zoomedOutLabel(text(""), 0.4), null);
+  const empty = zoomedOutLabel(text(""), 0.4)!;
+  assert.equal(empty.text, "");
+  assert.equal(empty.showText, false);
 });
 
 test("제목 없는 이미지 노드는 그림만, 제목이 있으면 띠로 보인다", () => {
@@ -62,7 +91,7 @@ test("제목 없는 이미지 노드는 그림만, 제목이 있으면 띠로 �
     type: "image_node",
     image: { id: "i", width: 10, height: 10, byteLength: 1 },
   };
-  assert.equal(zoomedOutLabel(node, 0.4), null);
+  assert.equal(zoomedOutLabel(node, 0.4)!.showText, false);
   assert.equal(zoomedOutLabel({ ...node, title: "사진" }, 0.4)!.caption, true);
   assert.equal(zoomedOutLabel(text("제목"), 0.4)!.caption, false);
 });
@@ -71,7 +100,7 @@ test("링크는 제목, 사이트 이름 순서고 유튜브 화면은 가리지
   const url = "https://example.com/a";
   assert.equal(zoomedOutLabel(link("내 링크", url), 0.4)!.text, "내 링크");
   assert.match(zoomedOutLabel(link("", url), 0.4)!.text, /example\.com/);
-  assert.equal(zoomedOutLabel(link("", ""), 0.4), null);
+  assert.equal(zoomedOutLabel(link("", ""), 0.4)!.showText, false);
   assert.equal(
     zoomedOutLabel(link("영상", "https://youtu.be/dQw4w9WgXcQ"), 0.4)!.caption,
     true,
@@ -80,7 +109,7 @@ test("링크는 제목, 사이트 이름 순서고 유튜브 화면은 가리지
 
 test("노드 틀은 축소했을 때만 큰 제목을 그리고, 입력을 막거나 두 번 읽히지 않는다", () => {
   const noop = () => {};
-  const render = (zoom: number) => {
+  const render = (zoom: number, extra: Partial<NodeFrameProps> = {}) => {
     const props: NodeFrameProps = {
       node: text("회의 메모"),
       selected: false,
@@ -95,6 +124,7 @@ test("노드 틀은 축소했을 때만 큰 제목을 그리고, 입력을 막�
       onEditStart: noop,
       onEditEnd: noop,
       children: null,
+      ...extra,
     };
     return renderToStaticMarkup(createElement(NodeFrame, props));
   };
@@ -103,4 +133,73 @@ test("노드 틀은 축소했을 때만 큰 제목을 그리고, 입력을 막�
   assert.ok(tag);
   assert.match(tag, /aria-hidden="true"/);
   assert.match(tag, /pointer-events-none/);
+});
+
+const tagDefs = [
+  { id: "t1", name: "아이디어", color: "teal" as const },
+  { id: "t2", name: "급함", color: "rose" as const },
+];
+
+/** 축소한 노드 틀을 그려 큰 제목 덮개 부분만 돌려준다(없으면 빈 문자열). */
+function overlayOf(
+  node: WorkspaceNode,
+  zoom = 0.4,
+  tags: NodeFrameProps["tags"] = [],
+) {
+  const noop = () => {};
+  const props: NodeFrameProps = {
+    node,
+    selected: false,
+    zoom,
+    showPorts: false,
+    activePort: null,
+    onSelect: noop,
+    onDragStart: noop,
+    onResizeStart: noop,
+    onConnectStart: noop,
+    onChange: noop,
+    onEditStart: noop,
+    onEditEnd: noop,
+    children: null,
+    tags,
+  };
+  const html = renderToStaticMarkup(createElement(NodeFrame, props));
+  const at = html.indexOf("data-zoomed-out-label");
+  return at < 0 ? "" : html.slice(at);
+}
+
+test("축소하면 태그 색을 나눠 칠한 막대와 점을 그린다", () => {
+  const overlay = overlayOf(text("회의 메모"), 0.4, tagDefs);
+  assert.equal(overlay.match(/data-zoomed-stripe-part/g)?.length, 2);
+  assert.equal(overlay.match(/data-zoomed-tag-dot/g)?.length, 2);
+  assert.match(overlay, /회의 메모/);
+});
+
+test("축소 화면에도 할 일 동그라미와 노드 종류 아이콘이 남는다", () => {
+  assert.match(
+    overlayOf({ ...text("발표"), role: { kind: "todo", done: true } }),
+    /data-zoomed-todo="done"/,
+  );
+  assert.match(
+    overlayOf(link("문서", "https://a.com")),
+    /data-zoomed-type="link_node"/,
+  );
+  assert.doesNotMatch(overlayOf(text("메모")), /data-zoomed-type/);
+  // 보일 것이 없는 노드(제목·태그·할 일 없음)는 덮지 않는다.
+  assert.equal(overlayOf(text("")), "");
+  // 너무 작아 글자를 숨겨도 태그 색은 남긴다.
+  const far = overlayOf(text("회의 메모"), 0.1, tagDefs);
+  assert.doesNotMatch(far, /회의 메모/);
+  assert.match(far, /data-zoomed-stripe-part/);
+});
+
+test("한 줄만 들어갈 때 9px 이상으로 두 줄이 되면 글자를 줄여 두 줄을 쓴다", () => {
+  const label = zoomedOutLabel(text("졸업 프로젝트 주제"), 0.22, 1)!;
+  assert.equal(label.lines, 2);
+  assert.ok(label.fontSize * 0.22 >= 9);
+  assert.equal(label.showText, true);
+  // 이미 두 줄 이상 들어가면 화면 14px 그대로다.
+  const near = zoomedOutLabel(text("제목"), 0.4, 1)!;
+  assert.ok(near.lines >= 2);
+  assert.ok(Math.abs(near.fontSize * 0.4 - 14) < 1e-9);
 });
