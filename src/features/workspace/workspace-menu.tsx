@@ -9,6 +9,15 @@ import ImportProjectButton from "@/features/projects/import-project-button";
 
 type MenuId = "file" | "edit" | "view" | "tags";
 
+export type ExportKind = "nono" | "png" | "markdown" | "docx";
+
+const EXPORTS: [ExportKind, string][] = [
+  ["nono", "프로젝트 파일 (.nono)"],
+  ["png", "이 캔버스 PNG 이미지"],
+  ["markdown", "Markdown (.zip)"],
+  ["docx", "Word 문서 (.docx)"],
+];
+
 export default function WorkspaceMenu({
   canvas,
   onApply,
@@ -23,8 +32,8 @@ export default function WorkspaceMenu({
 }: {
   canvas: WorkspaceDocument["canvas"];
   onApply: (canvas: WorkspaceDocument["canvas"]) => string | null;
-  /** .nono 파일로 내보낸다. 끝나면(실패 포함) 돌아온다. */
-  onExport: () => void | Promise<void>;
+  /** 고른 형식으로 내보낸다. 끝나면(실패 포함) 돌아온다. */
+  onExport: (kind: ExportKind) => void | Promise<void>;
   onTimelapse: () => void;
   onViewChange: (
     patch: Pick<WorkspaceDocument["canvas"], "lineStyle" | "grid">,
@@ -122,17 +131,22 @@ export default function WorkspaceMenu({
             >
               {id === "file" && (
                 <div className="space-y-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void onExport();
-                      setMenu(null);
-                      trigger.current?.focus();
-                    }}
-                    className="w-full rounded-lg px-3 py-2 text-left text-bark hover:bg-mist focus-visible:outline-2 focus-visible:outline-moss-deep"
-                  >
-                    내보내기
-                  </button>
+                  <h2 className="px-3 pb-1 text-xs text-lichen">내보내기</h2>
+                  {EXPORTS.map(([kind, label]) => (
+                    <button
+                      key={kind}
+                      type="button"
+                      onClick={() => {
+                        void onExport(kind);
+                        setMenu(null);
+                        trigger.current?.focus();
+                      }}
+                      className="w-full rounded-lg px-3 py-2 text-left text-bark hover:bg-mist focus-visible:outline-2 focus-visible:outline-moss-deep"
+                    >
+                      {label}
+                    </button>
+                  ))}
+                  <hr className="my-2 border-rule-soft" />
                   <ImportProjectButton
                     variant="menu"
                     onDone={() => setMenu(null)}
