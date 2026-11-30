@@ -129,7 +129,12 @@ import {
   type DrawingStroke,
   type StrokeWidth,
 } from "./drawing";
-import WorkspaceMenu from "./workspace-menu";
+import WorkspaceMenu, { type ExportKind } from "./workspace-menu";
+import { buildDocx, type DocxImage } from "./export-docx";
+import { bitmapToPng, downloadBlob, fetchImageBitmaps } from "./export-images";
+import { buildMarkdownZip } from "./export-markdown";
+import { buildOutline, safeFileName } from "./export-outline";
+import { renderCanvasPng } from "./export-png";
 import { applyCanvasSettings, getFitCamera } from "./canvas-settings";
 import ConnectionLayer from "./connection-layer";
 import { createWorkspace, expandLegacyCanvas } from "./create-workspace";
@@ -2633,6 +2638,109 @@ export default function Workspace({
     URL.revokeObjectURL(url);
   }
 
+  const exportingRef = useRef(false);
+
+  /** 파일 메뉴의 내보내기. .nono는 백업, 나머지는 보여 주거나 옮기는 용도. */
+  async function exportAs(kind: ExportKind) {
+    if (kind === "nono") return exportArchive();
+    if (exportingRef.current) return;
+    exportingRef.current = true;
+    try {
+      if (kind === "png") await exportPng();
+      else await exportReadable(kind);
+    } finally {
+      exportingRef.current = false;
+    }
+  }
+
+  const imageFailure =
+    "이미지를 받아오지 못해 내보내지 않았어요. 잠시 후 다시 해 주세요.";
+
+  /** 지금 열린 캔버스 하나를 PNG로. 하위 캔버스는 카드 모습 그대로. */
+  async function exportPng() {
+    const canvasDoc = workspace;
+    const ids = [
+      ...new Set(
+        canvasDoc.nodes.flatMap((node) =>
+          node.type === "image_node" && node.image ? [node.image.id] : [],
+        ),
+      ),
+    ];
+    let bitmaps: Map<string, ImageBitmap>;
+    try {
+      bitmaps = await fetchImageBitmaps(projectId, ids);
+    } catch {
+      setNotice(imageFailure);
+      return;
+    }
+    let blob: Blob | null;
+    try {
+      blob = await renderCanvasPng({
+        document: canvasDoc,
+        tags: rootDocument.tags ?? [],
+        bitmaps,
+      });
+    } catch {
+      setNotice("PNG를 만들지 못했어요. 다시 해 주세요.");
+      return;
+    } finally {
+      for (const bitmap of bitmaps.values()) bitmap.close();
+    }
+    if (!blob) {
+      setNotice("이 캔버스에는 내보낼 내용이 없어요.");
+      return;
+    }
+    const name = currentCanvas
+      ? `${projectTitle.trim() || "nono"} - ${canvasNodeTitle(currentCanvas)}`
+      : projectTitle;
+    downloadBlob(blob, `${safeFileName(name, "nono")}.png`);
+  }
+
+  /** 프로젝트 전체를 노션용 Markdown zip 또는 제출용 docx로. */
+  async function exportReadable(kind: "markdown" | "docx") {
+    const document = rootDocument;
+    const pngs = new Map<string, DocxImage>();
+    try {
+      const bitmaps = await fetchImageBitmaps(
+        projectId,
+        referencedImageIds(document),
+      );
+      for (const [id, bitmap] of bitmaps) {
+        pngs.set(id, {
+          bytes: await bitmapToPng(bitmap),
+          width: bitmap.width,
+          height: bitmap.height,
+        });
+        bitmap.close();
+      }
+    } catch {
+      setNotice(imageFailure);
+      return;
+    }
+    const outline = buildOutline(document, projectTitle);
+    const name = safeFileName(projectTitle, "nono");
+    if (kind === "markdown") {
+      const bytes = buildMarkdownZip(
+        outline,
+        new Map([...pngs].map(([id, image]) => [id, image.bytes])),
+      );
+      downloadBlob(
+        new Blob([bytes as Uint8Array<ArrayBuffer>], {
+          type: "application/zip",
+        }),
+        `${name}.zip`,
+      );
+    } else {
+      const bytes = buildDocx(outline, pngs);
+      downloadBlob(
+        new Blob([bytes as Uint8Array<ArrayBuffer>], {
+          type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        }),
+        `${name}.docx`,
+      );
+    }
+  }
+
   function loadServerVersion() {
     if (
       window.confirm(
@@ -3475,7 +3583,7 @@ export default function Workspace({
         <WorkspaceMenu
           key={canvasKey}
           canvas={workspace.canvas}
-          onExport={exportArchive}
+          onExport={exportAs}
           onTimelapse={() => void openTimelapse()}
           onViewChange={changeView}
           tags={rootDocument.tags ?? []}
