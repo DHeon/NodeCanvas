@@ -14,6 +14,7 @@ import {
   countDocumentDrawingPoints,
 } from "./drawing";
 import { MAX_LINK_URL_LENGTH, normalizeLinkUrl } from "./link-embed";
+import { MAX_IMAGE_CAPTION_LENGTH, MAX_NODE_IMAGES } from "./image-gallery";
 import {
   TEXT_ALIGN_KEYS,
   TEXT_COLOR_KEYS,
@@ -148,12 +149,23 @@ export const imageReferenceSchema = z.strictObject({
     .int()
     .positive()
     .max(5 * 1024 * 1024),
+  caption: z.string().min(1).max(MAX_IMAGE_CAPTION_LENGTH).optional(),
 });
 
-const imageNodeSchema = nodeBaseSchema.extend({
-  type: z.literal("image_node"),
-  image: imageReferenceSchema.nullable(),
-});
+const imageNodeSchema = nodeBaseSchema
+  .extend({
+    type: z.literal("image_node"),
+    image: imageReferenceSchema.nullable(),
+    moreImages: z
+      .array(imageReferenceSchema)
+      .min(1)
+      .max(MAX_NODE_IMAGES - 1)
+      .optional(),
+  })
+  .refine((node) => node.image !== null || !node.moreImages, {
+    message: "첫 사진 없이 나머지 사진만 있을 수 없습니다.",
+    path: ["moreImages"],
+  });
 
 const optionalText = (max: number) => z.string().max(max).optional();
 const linkNodeSchema = nodeBaseSchema.extend({

@@ -10,6 +10,12 @@ import {
   wrapText,
 } from "./export-png-layout";
 import { visibleGroups } from "./groups";
+import {
+  GALLERY_GAP,
+  GALLERY_PADDING,
+  galleryLayout,
+  nodeImages,
+} from "./image-gallery";
 import { linkHostLabel, parseYouTube } from "./link-embed";
 import {
   fitTextSize,
@@ -182,6 +188,56 @@ function roundRect(
 ) {
   ctx.beginPath();
   ctx.roundRect(x, y, width, height, radius);
+}
+
+type Box = { x: number; y: number; width: number; height: number };
+
+/** 칸을 빈틈없이 채우도록 가운데를 잘라 그린다(object-fit: cover). */
+function drawCover(
+  ctx: CanvasRenderingContext2D,
+  bitmap: ImageBitmap,
+  cell: Box,
+) {
+  const scale = Math.max(
+    cell.width / bitmap.width,
+    cell.height / bitmap.height,
+  );
+  const sw = cell.width / scale;
+  const sh = cell.height / scale;
+  ctx.drawImage(
+    bitmap,
+    (bitmap.width - sw) / 2,
+    (bitmap.height - sh) / 2,
+    sw,
+    sh,
+    cell.x,
+    cell.y,
+    cell.width,
+    cell.height,
+  );
+}
+
+/** 사진 왼쪽 아래의 흰 알약 제목. 화면의 image-node-view와 같은 모양. */
+function drawCaption(
+  ctx: CanvasRenderingContext2D,
+  fonts: Fonts,
+  text: string,
+  area: Box,
+) {
+  const inset = 8;
+  const height = 24;
+  ctx.save();
+  ctx.font = `500 12px ${fonts.sans}`;
+  ctx.textBaseline = "middle";
+  const label = fit(ctx, text, Math.max(0, area.width - inset * 2 - 20));
+  const width = ctx.measureText(label).width + 20;
+  const top = area.y + area.height - inset - height;
+  roundRect(ctx, area.x + inset, top, width, height, height / 2);
+  ctx.fillStyle = "rgba(255, 255, 255, 0.95)";
+  ctx.fill();
+  ctx.fillStyle = C.bark;
+  ctx.fillText(label, area.x + inset + 10, top + height / 2);
+  ctx.restore();
 }
 
 /** 폭을 넘으면 말줄임표로 자른다. */
@@ -375,19 +431,54 @@ function drawNode(
     case "image_node": {
       ctx.fillStyle = C.paper;
       ctx.fillRect(body.x, body.y, body.width, body.height);
+      const images = nodeImages(node);
       const bitmap = node.image && bitmaps.get(node.image.id);
-      if (bitmap) {
+      if (images.length > 1) {
+        const area = {
+          x: x + GALLERY_PADDING,
+          y: body.y + GALLERY_PADDING,
+          width: width - GALLERY_PADDING * 2,
+          height: body.height - GALLERY_PADDING * 2,
+        };
+        const { cells } = galleryLayout(
+          images.length,
+          area.width,
+          area.height,
+          GALLERY_GAP,
+        );
+        images.forEach((image, index) => {
+          const cell = {
+            ...cells[index],
+            x: area.x + cells[index].x,
+            y: area.y + cells[index].y,
+          };
+          ctx.save();
+          roundRect(ctx, cell.x, cell.y, cell.width, cell.height, 6);
+          ctx.clip();
+          const picture = bitmaps.get(image.id);
+          if (picture) drawCover(ctx, picture, cell);
+          else {
+            ctx.fillStyle = C.mist;
+            ctx.fillRect(cell.x, cell.y, cell.width, cell.height);
+          }
+          ctx.restore();
+          if (image.caption) drawCaption(ctx, fonts, image.caption, cell);
+        });
+      } else if (bitmap) {
         const room = { w: width - 16, h: body.height - 16 };
         const ratio = Math.min(room.w / bitmap.width, room.h / bitmap.height);
         const w = bitmap.width * ratio;
         const h = bitmap.height * ratio;
-        ctx.drawImage(
-          bitmap,
-          x + (width - w) / 2,
-          body.y + (body.height - h) / 2,
-          w,
-          h,
-        );
+        const left = x + (width - w) / 2;
+        const top = body.y + (body.height - h) / 2;
+        ctx.drawImage(bitmap, left, top, w, h);
+        if (node.image?.caption)
+          drawCaption(ctx, fonts, node.image.caption, {
+            x: left,
+            y: top,
+            width: w,
+            height: h,
+          });
       } else {
         const cx = x + width / 2;
         const cy = body.y + body.height / 2;

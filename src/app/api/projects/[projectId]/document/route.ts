@@ -6,6 +6,7 @@ import { appOrigins } from "@/lib/app-origins";
 import { createWorkspace } from "@/features/workspace/create-workspace";
 import { workspaceDocumentSchema } from "@/features/workspace/workspace-schema";
 import { walkWorkspaceNodes } from "@/features/workspace/workspace-tree";
+import { nodeImages } from "@/features/workspace/image-gallery";
 import { recordHistory } from "@/features/workspace/history-server";
 
 export const runtime = "nodejs";
@@ -167,14 +168,10 @@ export async function PUT(request: Request, { params }: DocumentRouteContext) {
 
     const { document, expectedVersion } = result.data;
 
-    const imageNodes = [...walkWorkspaceNodes(document)].filter(
-      (node) => node.type === "image_node",
+    const images = [...walkWorkspaceNodes(document)].flatMap((node) =>
+      node.type === "image_node" ? nodeImages(node) : [],
     );
-    const imageIds = [
-      ...new Set(
-        imageNodes.flatMap((node) => (node.image ? [node.image.id] : [])),
-      ),
-    ];
+    const imageIds = [...new Set(images.map((image) => image.id))];
     if (imageIds.length) {
       const assets = await prisma.imageAsset.findMany({
         where: {
@@ -186,9 +183,7 @@ export async function PUT(request: Request, { params }: DocumentRouteContext) {
       });
       const byId = new Map(assets.map((asset) => [asset.id, asset]));
       if (
-        imageNodes.some((node) => {
-          const image = node.image;
-          if (!image) return false;
+        images.some((image) => {
           const asset = byId.get(image.id);
           return (
             !asset ||

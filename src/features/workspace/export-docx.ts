@@ -119,11 +119,21 @@ export function buildDocx(
         for (const block of paragraphs(entry.text))
           out.push(paragraph(lines(block)));
         break;
-      case "image_node": {
-        const pic = entry.image && picture(entry.image.id);
-        if (pic) out.push(pic);
+      case "image_node":
+        for (const image of entry.images) {
+          const pic = picture(image.id);
+          if (!pic) continue;
+          out.push(pic);
+          if (image.caption)
+            out.push(
+              paragraph(
+                run(image.caption, `<w:i/><w:sz w:val="18"/>`),
+                undefined,
+                `<w:jc w:val="center"/>`,
+              ),
+            );
+        }
         break;
-      }
       case "link_node":
         if (entry.url) out.push(hyperlink(entry.url, linkText(entry)));
         break;

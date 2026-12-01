@@ -21,6 +21,7 @@ export function fitNodeSize(
   if (
     node.type === "image_node" &&
     node.image &&
+    !node.moreImages?.length &&
     maxHeight > NODE_HEADER_HEIGHT
   ) {
     const ratio = node.image.width / node.image.height;
@@ -96,6 +97,7 @@ export function transformNode(
   return changed ? { ...document, nodes } : document;
 }
 
+/** 사진 전체를 image 한 장으로 바꾼다. null이면 모두 비운다. */
 export function replaceNodeImage(
   document: WorkspaceDocument,
   nodeId: string,
@@ -106,11 +108,13 @@ export function replaceNodeImage(
     if (
       node.id !== nodeId ||
       node.type !== "image_node" ||
-      node.image === image
+      (node.image === image && !node.moreImages)
     )
       return node;
     changed = true;
-    const next = { ...node, image };
+    const { moreImages: _dropped, ...rest } = node;
+    void _dropped;
+    const next = { ...rest, image };
     return image
       ? {
           ...next,
