@@ -3,10 +3,20 @@ import { connectionColor } from "./connection-colors";
 import { getConnectionPoint, getStyledConnectionPath } from "./connections";
 import { strokePath } from "./drawing";
 import { canvasBlob } from "./export-images";
-import { contentBounds, exportScale, wrapText } from "./export-png-layout";
+import {
+  contentBounds,
+  exportScale,
+  textFitsBox,
+  wrapText,
+} from "./export-png-layout";
 import { visibleGroups } from "./groups";
 import { linkHostLabel, parseYouTube } from "./link-embed";
-import { resolveTextStyle, type TextFont } from "./text-style";
+import {
+  fitTextSize,
+  lineHeightFor,
+  resolveTextStyle,
+  type TextFont,
+} from "./text-style";
 import type { TagDefinition, WorkspaceDocument, WorkspaceNode } from "./types";
 import { canvasNodeTitle, nodeTypeLabel } from "./workspace-tree";
 
@@ -36,13 +46,6 @@ const C = {
 };
 const HEADER = 48;
 const GRID_STEP = 24;
-const SIZE_PX = {
-  sm: [13, 20],
-  md: [14, 24],
-  lg: [18, 28],
-  xl: [24, 32],
-} as const;
-
 type Fonts = Record<TextFont, string>;
 
 /** 화면에 쓰는 글꼴 이름(next/font가 붙인 이름 포함)을 그대로 읽어 온다. */
@@ -337,19 +340,34 @@ function drawNode(
   switch (node.type) {
     case "text_node": {
       const style = resolveTextStyle(node.textStyle);
-      const [size, lineHeight] = SIZE_PX[style.size.key];
-      ctx.font = `${style.bold ? 600 : 400} ${size}px ${fonts[style.font.key]}`;
+      const box = {
+        x: x + 16,
+        y: body.y + 16,
+        width: width - 32,
+        height: body.height - 32,
+      };
+      const fontAt = (px: number) =>
+        `${style.bold ? 600 : 400} ${px}px ${fonts[style.font.key]}`;
+      // 자동 크기는 화면처럼 본문 칸에 넘치지 않는 가장 큰 크기로 맞춘다.
+      const size =
+        style.size.auto && node.text.trim()
+          ? fitTextSize((px) => {
+              ctx.font = fontAt(px);
+              return textFitsBox(
+                node.text,
+                box,
+                lineHeightFor(px),
+                (value) => ctx.measureText(value).width,
+              );
+            })
+          : style.size.px;
+      ctx.font = fontAt(size);
       ctx.fillStyle = node.text ? style.color.value : C.lichen;
       drawLines(
         ctx,
         node.text || "내용을 입력하세요",
-        {
-          x: x + 16,
-          y: body.y + 16,
-          width: width - 32,
-          height: body.height - 32,
-        },
-        lineHeight,
+        box,
+        lineHeightFor(size),
         style.align.key,
       );
       break;

@@ -18,7 +18,9 @@ import {
   TEXT_ALIGN_KEYS,
   TEXT_COLOR_KEYS,
   TEXT_FONT_KEYS,
-  TEXT_SIZE_KEYS,
+  LEGACY_TEXT_SIZE_KEYS,
+  MAX_TEXT_SIZE,
+  MIN_TEXT_SIZE,
 } from "./text-style";
 import {
   MAX_CANVAS_DEPTH,
@@ -119,7 +121,13 @@ const tagDefinitionSchema = z.strictObject({
 
 const textStyleSchema = z.strictObject({
   font: z.enum(TEXT_FONT_KEYS).optional(),
-  size: z.enum(TEXT_SIZE_KEYS).optional(),
+  size: z
+    .union([
+      z.int().min(MIN_TEXT_SIZE).max(MAX_TEXT_SIZE),
+      z.literal("auto"),
+      z.enum(LEGACY_TEXT_SIZE_KEYS),
+    ])
+    .optional(),
   bold: z.boolean().optional(),
   align: z.enum(TEXT_ALIGN_KEYS).optional(),
   color: z.enum(TEXT_COLOR_KEYS).optional(),

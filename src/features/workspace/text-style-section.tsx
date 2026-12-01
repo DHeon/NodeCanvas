@@ -1,11 +1,14 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ChevronDownIcon } from "./icons";
 import {
+  MAX_TEXT_SIZE,
+  MIN_TEXT_SIZE,
+  parseTextSize,
   resolveTextStyle,
   TEXT_ALIGNS,
   TEXT_COLORS,
   TEXT_FONTS,
-  TEXT_SIZES,
+  TEXT_SIZE_PRESETS,
   type TextStyle,
 } from "./text-style";
 
@@ -150,6 +153,198 @@ function FontPicker({
   );
 }
 
+const checkIcon = (
+  <svg
+    width="14"
+    height="14"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+    className="text-moss-deep"
+  >
+    <path d="m5 12 5 5 9-10" />
+  </svg>
+);
+
+/**
+ * 글자 크기: 칸에 숫자를 직접 쓰거나(Enter·칸을 벗어나면 적용, ↑↓로 1씩) 목록에서 고른다.
+ * 목록 맨 위 "자동"은 글이 노드 본문 칸에 꽉 차도록 크기를 맞춘다.
+ */
+function SizePicker({
+  nodeId,
+  value,
+  onChange,
+}: {
+  nodeId: string;
+  value: number | "auto";
+  onChange: (size: number | "auto") => void;
+}) {
+  const label = value === "auto" ? "자동" : String(value);
+  const [draft, setDraft] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+  const container = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const listId = useId();
+
+  useEffect(() => {
+    if (!open) return;
+    function dismiss(event: PointerEvent) {
+      if (
+        event.target instanceof Node &&
+        !container.current?.contains(event.target)
+      )
+        setOpen(false);
+    }
+    document.addEventListener("pointerdown", dismiss);
+    const checked = container.current?.querySelector<HTMLInputElement>(
+      "input[type=radio]:checked",
+    );
+    checked?.focus({ preventScroll: true });
+    checked?.closest("label")?.scrollIntoView({ block: "nearest" });
+    return () => document.removeEventListener("pointerdown", dismiss);
+  }, [open]);
+
+  function commit() {
+    if (draft === null) return;
+    const next = parseTextSize(draft);
+    setDraft(null);
+    if (next !== null && next !== value) onChange(next);
+  }
+
+  function step(delta: number) {
+    const base = value === "auto" ? 14 : value;
+    const next = Math.min(MAX_TEXT_SIZE, Math.max(MIN_TEXT_SIZE, base + delta));
+    setDraft(null);
+    if (next !== value) onChange(next);
+  }
+
+  function close() {
+    setOpen(false);
+    input.current?.focus({ preventScroll: true });
+  }
+
+  const choices: { key: number | "auto"; text: string }[] = [
+    { key: "auto", text: "자동" },
+    ...TEXT_SIZE_PRESETS.map((size) => ({ key: size, text: String(size) })),
+  ];
+
+  return (
+    <div
+      ref={container}
+      className="relative"
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && open) {
+          event.preventDefault();
+          event.stopPropagation();
+          close();
+        }
+        if (
+          event.key === "Enter" &&
+          open &&
+          event.target instanceof HTMLInputElement &&
+          event.target.type === "radio"
+        ) {
+          event.preventDefault();
+          close();
+        }
+      }}
+    >
+      <label
+        htmlFor={`${listId}-input`}
+        className="mb-1.5 block text-xs text-lichen"
+      >
+        크기<span className="sr-only"> (px)</span>
+      </label>
+      <div className="flex items-center rounded-lg border border-rule bg-white has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-moss-deep">
+        <input
+          ref={input}
+          id={`${listId}-input`}
+          inputMode="numeric"
+          autoComplete="off"
+          spellCheck={false}
+          value={draft ?? label}
+          onFocus={(event) => event.currentTarget.select()}
+          onChange={(event) => setDraft(event.target.value)}
+          onBlur={commit}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing) return;
+            if (event.key === "Enter") {
+              event.preventDefault();
+              commit();
+            } else if (event.key === "Escape" && draft !== null) {
+              event.preventDefault();
+              event.stopPropagation();
+              setDraft(null);
+            } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+              event.preventDefault();
+              step(event.key === "ArrowUp" ? 1 : -1);
+            }
+          }}
+          className="min-w-0 flex-1 rounded-l-lg bg-transparent py-2 pr-1 pl-3 text-[15px] text-bark tabular-nums outline-none"
+        />
+        {/* 숫자일 때만 단위를 붙인다("자동"에는 붙이지 않는다). */}
+        {/^\s*\d/.test(draft ?? label) && (
+          <span aria-hidden="true" className="pr-1 text-sm text-lichen">
+            px
+          </span>
+        )}
+        <button
+          type="button"
+          aria-label="크기 목록"
+          aria-haspopup="true"
+          aria-expanded={open}
+          aria-controls={listId}
+          onClick={() => setOpen((value) => !value)}
+          className="grid h-9 w-9 shrink-0 place-items-center rounded-r-lg text-lichen hover:bg-mist focus-visible:outline-none"
+        >
+          <ChevronDownIcon
+            size={16}
+            className={`transition-transform ${open ? "rotate-180" : ""}`}
+          />
+        </button>
+      </div>
+      {open && (
+        <fieldset
+          id={listId}
+          className="mt-1 max-h-64 overflow-y-auto overscroll-contain rounded-lg border border-rule bg-white p-1 shadow-card"
+        >
+          <legend className="sr-only">글자 크기</legend>
+          {choices.map((choice) => {
+            const active = choice.key === value;
+            return (
+              <label
+                key={choice.key}
+                className={`flex cursor-pointer items-center justify-between gap-3 rounded-md px-3 py-1.5 text-sm tabular-nums has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-moss-deep ${choice.key === "auto" ? "relative mb-1 after:absolute after:inset-x-1 after:-bottom-0.5 after:h-px after:bg-rule-soft" : ""} ${active ? "bg-moss-wash text-bark" : "text-bark-soft hover:bg-mist"}`}
+              >
+                <input
+                  type="radio"
+                  name={`size-${nodeId}`}
+                  value={String(choice.key)}
+                  checked={active}
+                  onChange={() => {
+                    setDraft(null);
+                    onChange(choice.key);
+                  }}
+                  onClick={(event) => {
+                    if (event.detail > 0) close();
+                  }}
+                  className="sr-only"
+                />
+                {choice.text}
+                {active && checkIcon}
+              </label>
+            );
+          })}
+        </fieldset>
+      )}
+    </div>
+  );
+}
+
 /** 라디오 버튼을 붙인 칸 나눔 선택. 키보드 방향키로도 옮겨 다닌다. */
 function Segmented({
   name,
@@ -228,25 +423,10 @@ export default function TextStyleSection({
         value={current.font.key}
         onChange={(font) => set({ font })}
       />
-      <Segmented
-        name={`size-${nodeId}`}
-        legend="크기"
-        value={current.size.key}
-        options={TEXT_SIZES.map((size, index) => ({
-          key: size.key,
-          label: size.label,
-          // 글자로 쓰면 좁은 칸에서 줄이 바뀌므로 크기가 커지는 "가"로 보여준다.
-          content: (
-            <span
-              aria-hidden="true"
-              className="leading-none font-medium"
-              style={{ fontSize: [12, 14, 17, 21][index] }}
-            >
-              가
-            </span>
-          ),
-        }))}
-        onChange={(size) => set({ size: size as TextStyle["size"] })}
+      <SizePicker
+        nodeId={nodeId}
+        value={current.size.auto ? "auto" : current.size.px}
+        onChange={(size) => set({ size })}
       />
       <div className="flex items-end gap-3">
         <div className="min-w-0 flex-1">
