@@ -1,4 +1,5 @@
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from "fflate";
+import { nodeImages, withNodeImages } from "./image-gallery";
 import type { ImageReference, WorkspaceDocument } from "./types";
 import { walkWorkspaceNodes } from "./workspace-tree";
 
@@ -21,7 +22,8 @@ export class ArchiveError extends Error {}
 export function referencedImageIds(document: WorkspaceDocument): string[] {
   const ids = new Set<string>();
   for (const node of walkWorkspaceNodes(document))
-    if (node.type === "image_node" && node.image) ids.add(node.image.id);
+    if (node.type === "image_node")
+      for (const image of nodeImages(node)) ids.add(image.id);
   return [...ids];
 }
 
@@ -132,7 +134,7 @@ function parseJson(bytes: Uint8Array | undefined): unknown {
 
 /**
  * 이미지 노드의 참조를 새 값으로 바꾼 사본을 돌려준다(모든 깊이).
- * 맵에 없는 이미지는 빈 이미지 노드(image: null)로 두고 missing에 센다.
+ * 맵에 없는 사진은 빼고(모두 없으면 빈 이미지 노드) missing에 센다. 사진 제목은 그대로 둔다.
  */
 export function replaceImages(
   document: WorkspaceDocument,
@@ -142,9 +144,20 @@ export function replaceImages(
   let missing = 0;
   for (const node of walkWorkspaceNodes(copy)) {
     if (node.type !== "image_node" || !node.image) continue;
-    const next = replacements.get(node.image.id);
-    if (!next) missing++;
-    node.image = next ? { ...next } : null;
+    const images = nodeImages(node).flatMap((image) => {
+      const next = replacements.get(image.id);
+      if (!next) {
+        missing++;
+        return [];
+      }
+      return [
+        image.caption ? { ...next, caption: image.caption } : { ...next },
+      ];
+    });
+    const next = withNodeImages(node, images);
+    node.image = next.image;
+    if (next.moreImages) node.moreImages = next.moreImages;
+    else delete node.moreImages;
   }
   return { document: copy, missing };
 }

@@ -54,11 +54,16 @@ export type ImageReference = {
   width: number;
   height: number;
   byteLength: number;
+  /** 사진 아래 알약에 보이는 짧은 제목. 없으면 안 보인다. */
+  caption?: string;
 };
 
+// 사진은 첫 장(image)과 나머지(moreImages)로 나눠 저장해, 한 장짜리 이전 문서를 그대로 읽는다.
+// 목록 전체는 image-gallery.ts의 nodeImages로 읽는다.
 export type ImageNode = NodeBase & {
   type: "image_node";
   image: ImageReference | null;
+  moreImages?: ImageReference[];
 };
 
 // 캔버스 노드 ID는 현재 공간에서 하위 문서를 찾는 경로가 된다.

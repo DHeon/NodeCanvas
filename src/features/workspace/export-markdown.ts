@@ -65,19 +65,22 @@ function writePage(
         for (const lines of paragraphs(item.text))
           blocks.push(lines.join("  \n"));
         break;
-      case "image_node": {
-        if (!item.image) break;
-        const bytes = images.get(item.image.id);
-        if (!bytes) break;
-        let file = imageFiles.get(item.image.id);
-        if (!file) {
-          file = `${uniqueName(taken, `image-${imageFiles.size + 1}`)}.png`;
-          imageFiles.set(item.image.id, file);
-          files[`${folder}${file}`] = [bytes, { level: 0 }];
+      case "image_node":
+        // 사진 제목이 있으면 대체 글로 쓴다(pandoc은 이를 그림 설명으로 바꾼다).
+        for (const image of item.images) {
+          const bytes = images.get(image.id);
+          if (!bytes) continue;
+          let file = imageFiles.get(image.id);
+          if (!file) {
+            file = `${uniqueName(taken, `image-${imageFiles.size + 1}`)}.png`;
+            imageFiles.set(image.id, file);
+            files[`${folder}${file}`] = [bytes, { level: 0 }];
+          }
+          blocks.push(
+            `![${inline(image.caption || item.title)}](${href(`${name}/${file}`)})`,
+          );
         }
-        blocks.push(`![${inline(item.title)}](${href(`${name}/${file}`)})`);
         break;
-      }
       case "link_node":
         if (item.url)
           blocks.push(

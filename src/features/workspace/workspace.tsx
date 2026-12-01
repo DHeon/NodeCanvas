@@ -15,6 +15,7 @@ import {
 } from "react";
 import { v4 as uuidv4 } from "uuid";
 import type {
+  DragEvent as ReactDragEvent,
   KeyboardEvent as ReactKeyboardEvent,
   MouseEvent as ReactMouseEvent,
   PointerEvent as ReactPointerEvent,
@@ -105,6 +106,13 @@ import {
 import WorkspaceProperties from "./workspace-properties";
 import useImageUploads from "./use-image-uploads";
 import { fitNodeSize, replaceNodeImage, transformNode } from "./node-transform";
+import {
+  addNodeImages,
+  MAX_NODE_IMAGES,
+  nodeImages,
+  removeNodeImageAt,
+  setNodeImageCaption,
+} from "./image-gallery";
 import WorkspaceToolbar, { type WorkspaceTool } from "./workspace-toolbar";
 import DrawingLayer from "./drawing-layer";
 import { buildTimelapseFrames, type Patch } from "./timelapse";
@@ -443,7 +451,7 @@ export default function Workspace({
     null,
   );
   const pendingImagesRef = useRef<
-    { nodeId: string; image: ImageReference; path: readonly string[] }[]
+    { nodeId: string; images: ImageReference[]; path: readonly string[] }[]
   >([]);
   const [propertiesOpen, setPropertiesOpen] = useState(true);
 
@@ -469,6 +477,8 @@ export default function Workspace({
   }, []);
   // 크게 보기 중인 이미지 노드. 다른 공간으로 가거나 노드가 사라지면 자동으로 닫힌다.
   const [viewerNodeId, setViewerNodeId] = useState<string | null>(null);
+  // 크게 보기에서 보고 있는 사진 순서(여러 장인 노드).
+  const [viewerIndex, setViewerIndex] = useState(0);
   // 타임랩스: 연 캔버스(key)의 장면을 캔버스에 대신 그리고 편집은 막는다. 다른 캔버스로 가면 꺼진다.
   const [timelapse, setTimelapse] = useState<{
     key: string;
@@ -655,12 +665,12 @@ export default function Workspace({
       }
     }
 
-    for (const { nodeId, image, path } of pendingImagesRef.current) {
+    for (const { nodeId, images, path } of pendingImagesRef.current) {
       dispatchHistory({
         type: "change",
         update: (root) =>
           updateWorkspaceAtPath(root, path, (document) =>
-            replaceNodeImage(document, nodeId, image),
+            addNodeImages(document, nodeId, images),
           ),
       });
     }
@@ -697,9 +707,9 @@ export default function Workspace({
     });
   });
 
-  const imageUploads = useImageUploads(projectId, (nodeId, image, path) => {
+  const imageUploads = useImageUploads(projectId, (nodeId, images, path) => {
     if (gestureRef.current) {
-      pendingImagesRef.current.push({ nodeId, image, path });
+      pendingImagesRef.current.push({ nodeId, images, path });
       return;
     }
     dispatchHistory({ type: "commit" });
@@ -707,7 +717,7 @@ export default function Workspace({
       type: "change",
       update: (root) =>
         updateWorkspaceAtPath(root, path, (current) =>
-          replaceNodeImage(current, nodeId, image),
+          addNodeImages(current, nodeId, images),
         ),
     });
     if (document.activeElement?.matches("input, textarea"))
@@ -1832,7 +1842,7 @@ export default function Workspace({
           if (node.id !== gesture.nodeId) return node;
 
           const ratio =
-            node.type === "image_node" && node.image
+            node.type === "image_node" && node.image && !node.moreImages
               ? node.image.width / node.image.height
               : 1;
           const axis =
@@ -2773,7 +2783,9 @@ export default function Workspace({
     const ids = [
       ...new Set(
         canvasDoc.nodes.flatMap((node) =>
-          node.type === "image_node" && node.image ? [node.image.id] : [],
+          node.type === "image_node"
+            ? nodeImages(node).map((image) => image.id)
+            : [],
         ),
       ),
     ];
@@ -2894,14 +2906,88 @@ export default function Workspace({
       navigateCanvas([...canvasPath.slice(0, activeDepth), nodeId]);
   }
 
-  function openImageViewer(nodeId: string) {
+  function openImageViewer(nodeId: string, index = 0) {
     if (gestureRef.current) return;
     setViewerNodeId(nodeId);
+    setViewerIndex(index);
   }
 
   function chooseImage(nodeId: string) {
     imageTargetRef.current = { nodeId, path: canvasPath.slice(0, activeDepth) };
     fileInputRef.current?.click();
+  }
+
+  /**
+   * 사진 파일을 노드에 올린다. 사진이 아닌 파일은 거르고, 노드에 남은 자리(existing장 다음부터
+   * MAX_NODE_IMAGES장까지)만큼만 올린다. 넘치거나 걸러진 파일이 있으면 알림을 띄운다.
+   */
+  function uploadImages(
+    nodeId: string,
+    files: readonly File[],
+    path: readonly string[],
+    existing: number,
+  ) {
+    const images = files.filter((file) => file.type.startsWith("image/"));
+    const room = Math.max(0, MAX_NODE_IMAGES - existing);
+    if (images.length > room)
+      setNotice(`사진은 노드 하나에 ${MAX_NODE_IMAGES}장까지 넣을 수 있어요.`);
+    else if (images.length < files.length)
+      setNotice("사진 파일만 넣을 수 있어요.");
+    const accepted = images.slice(0, room);
+    if (accepted.length) void imageUploads.upload(nodeId, accepted, path);
+  }
+
+  /** 사진을 더 받을 수 있는 이미지 노드면 그 노드(업로드 중이 아니고 자리가 남음). */
+  function imageDropTarget(nodeId: string | undefined) {
+    const node = nodeId
+      ? workspace.nodes.find((candidate) => candidate.id === nodeId)
+      : undefined;
+    return node?.type === "image_node" &&
+      !imageUploads.states[node.id]?.uploading &&
+      nodeImages(node).length < MAX_NODE_IMAGES
+      ? node
+      : undefined;
+  }
+
+  /** 끌어다 놓은 사진: 이미지 노드 위면 그 노드에 더하고, 아니면 놓은 자리에 새 이미지 노드. */
+  function dropImages(event: ReactDragEvent<HTMLElement>) {
+    if (!event.dataTransfer.types.includes("Files")) return;
+    event.preventDefault();
+    if (playback || gestureRef.current) return;
+    const files = Array.from(event.dataTransfer.files);
+    if (!files.some((file) => file.type.startsWith("image/"))) {
+      if (files.length) setNotice("사진 파일만 넣을 수 있어요.");
+      return;
+    }
+    const path = canvasPath.slice(0, activeDepth);
+    const target = imageDropTarget(
+      event.target instanceof Element
+        ? event.target.closest<HTMLElement>("[data-node-id]")?.dataset.nodeId
+        : undefined,
+    );
+    if (target) {
+      uploadImages(target.id, files, path, nodeImages(target).length);
+      return;
+    }
+    const point = getCanvasPoint(event.clientX, event.clientY) ?? pastePoint();
+    const nodeId = addNode("image_node", undefined, point);
+    if (nodeId) uploadImages(nodeId, files, path, 0);
+  }
+
+  /** 크게 보기에서 고친 사진 제목. 입력을 마칠 때 한 번 저장한다(실행 취소 한 단계). */
+  function captionImage(nodeId: string, index: number, caption: string) {
+    if (gestureRef.current) return;
+    dispatchHistory({ type: "commit" });
+    setWorkspace((current) =>
+      setNodeImageCaption(current, nodeId, index, caption),
+    );
+  }
+
+  /** 크게 보기에서 사진 한 장을 뺀다. 뒤의 사진이 그 자리로 온다. */
+  function removeImageAt(nodeId: string, index: number) {
+    if (gestureRef.current) return;
+    dispatchHistory({ type: "commit" });
+    setWorkspace((current) => removeNodeImageAt(current, nodeId, index));
   }
 
   function handlePaste(event: ClipboardInput) {
@@ -2913,9 +2999,10 @@ export default function Workspace({
         event.target.closest("input, textarea, [contenteditable='true']"))
     )
       return;
-    const file = Array.from(data.files).find((file) =>
+    const imageFiles = Array.from(data.files).filter((file) =>
       file.type.startsWith("image/"),
     );
+    const file = imageFiles[0];
     // 시스템 클립보드의 글이 복사해 둔 노드의 글과 같으면(= 마지막 복사가 노드) 노드를 붙인다.
     const clip = clipboardRef.current;
     if (!file && clip) {
@@ -2950,10 +3037,16 @@ export default function Workspace({
       selectedNodeIds.length === 1
         ? workspace.nodes.find((node) => node.id === selectedNodeIds[0])
         : undefined;
-    const nodeId =
-      selected?.type === "image_node" ? selected.id : addNode("image_node");
+    // 사진을 더 받을 수 있는 이미지 노드 하나를 골라 두었으면 거기에 더한다.
+    const target = imageDropTarget(selected?.id);
+    const nodeId = target ? target.id : addNode("image_node");
     if (nodeId)
-      void imageUploads.upload(nodeId, file, canvasPath.slice(0, activeDepth));
+      uploadImages(
+        nodeId,
+        imageFiles,
+        canvasPath.slice(0, activeDepth),
+        target ? nodeImages(target).length : 0,
+      );
   }
 
   // 복사·잘라내기·붙여넣기는 문서에서 받는다. 캔버스(포커스된 div)에 고른 글자가 없으면
@@ -3421,6 +3514,7 @@ export default function Workspace({
     (node): node is ImageNode & { image: ImageReference } =>
       node.id === viewerNodeId && node.type === "image_node" && !!node.image,
   );
+  const viewerImages = viewerNode ? nodeImages(viewerNode) : [];
   const selectedConnection = selectedConnectionId
     ? workspace.connections.find(
         (connection) => connection.id === selectedConnectionId,
@@ -3439,15 +3533,24 @@ export default function Workspace({
         ref={fileInputRef}
         type="file"
         accept="image/png,image/jpeg,image/webp,image/gif"
+        multiple
         className="hidden"
         aria-label="이미지 파일 선택"
         onChange={(event) => {
-          const file = event.target.files?.[0];
+          const files = Array.from(event.target.files ?? []);
           const target = imageTargetRef.current;
           event.target.value = "";
           imageTargetRef.current = null;
-          if (target && file)
-            void imageUploads.upload(target.nodeId, file, target.path);
+          if (!target || !files.length) return;
+          const node = [...walkWorkspaceNodes(rootDocument)].find(
+            (candidate) => candidate.id === target.nodeId,
+          );
+          uploadImages(
+            target.nodeId,
+            files,
+            target.path,
+            node?.type === "image_node" ? nodeImages(node).length : 0,
+          );
         }}
       />
       <header
@@ -3776,6 +3879,12 @@ export default function Workspace({
           role="region"
           aria-roledescription="캔버스"
           aria-label={`${currentCanvas ? canvasNodeTitle(currentCanvas) : projectTitle} 캔버스, 노드 ${workspace.nodes.length}개`}
+          onDragOver={(event) => {
+            if (!event.dataTransfer.types.includes("Files")) return;
+            event.preventDefault();
+            event.dataTransfer.dropEffect = playback ? "none" : "copy";
+          }}
+          onDrop={dropImages}
           onPointerDownCapture={startPan}
           onPointerDown={tool === "select" ? startMarquee : startDrawing}
           onPointerMove={(event) => {
@@ -3938,8 +4047,7 @@ export default function Workspace({
                   {...frame}
                   node={node}
                   projectId={projectId}
-                  uploading={imageUploads.states[node.id]?.uploading ?? false}
-                  error={imageUploads.states[node.id]?.error ?? ""}
+                  upload={imageUploads.states[node.id]}
                   onChooseImage={chooseImage}
                   onOpenImage={openImageViewer}
                 />
@@ -4098,9 +4206,16 @@ export default function Workspace({
         </div>
         {viewerNode && (
           <ImageViewer
-            key={viewerNode.image.id}
+            key={viewerNode.id}
             projectId={projectId}
-            node={viewerNode}
+            title={viewerNode.title}
+            images={viewerImages}
+            index={Math.min(viewerIndex, viewerImages.length - 1)}
+            onIndexChange={setViewerIndex}
+            onCaption={(index, caption) =>
+              captionImage(viewerNode.id, index, caption)
+            }
+            onRemove={(index) => removeImageAt(viewerNode.id, index)}
             onClose={() => setViewerNodeId(null)}
           />
         )}

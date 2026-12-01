@@ -8,6 +8,7 @@ import type {
 } from "./types";
 import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon } from "./icons";
 import { nodeDisplayName } from "./workspace-tree";
+import { MAX_NODE_IMAGES, nodeImages } from "./image-gallery";
 import TagInput from "./tag-input";
 import { canHaveRole } from "./roles";
 import TextStyleSection from "./text-style-section";
@@ -695,14 +696,16 @@ export default function WorkspaceProperties({
                     <h3 className={headingClass}>이미지</h3>
                     <button
                       type="button"
-                      disabled={uploading}
+                      disabled={
+                        uploading || nodeImages(node).length >= MAX_NODE_IMAGES
+                      }
                       onClick={() => onChooseImage(node.id)}
                       className={`${inputClass} text-left hover:bg-mist disabled:opacity-50`}
                     >
                       {uploading
                         ? "업로드 중…"
                         : node.image
-                          ? "이미지 교체"
+                          ? "사진 추가"
                           : "이미지 선택"}
                     </button>
                     {node.image && (
@@ -716,8 +719,9 @@ export default function WorkspaceProperties({
                           크게 보기
                         </button>
                         <p className="text-xs leading-5 text-lichen tabular-nums">
-                          {node.image.width} × {node.image.height}px ·{" "}
-                          {Math.ceil(node.image.byteLength / 1024)}KB
+                          {node.moreImages
+                            ? `사진 ${nodeImages(node).length}장 / 최대 ${MAX_NODE_IMAGES}장`
+                            : `${node.image.width} × ${node.image.height}px · ${Math.ceil(node.image.byteLength / 1024)}KB`}
                         </p>
                         <button
                           type="button"
@@ -725,13 +729,13 @@ export default function WorkspaceProperties({
                           onClick={() => onRemoveImage(node.id)}
                           className="rounded-sm text-xs text-lichen underline underline-offset-4 hover:text-bark focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-moss-deep disabled:opacity-50"
                         >
-                          이미지 제거
+                          {node.moreImages ? "사진 모두 제거" : "이미지 제거"}
                         </button>
                       </>
                     )}
                     <p className={hintClass}>
-                      PNG·JPEG·WebP·GIF, 최대 10MB. Ctrl+V로 붙여넣을 수도
-                      있어요.
+                      PNG·JPEG·WebP·GIF, 최대 10MB. 여러 장을 고르거나 끌어다
+                      놓으면 격자로 모여요.
                     </p>
                   </section>
                 ) : node.type === "checklist_node" ? (

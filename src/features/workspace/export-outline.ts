@@ -1,3 +1,4 @@
+import { nodeImages } from "./image-gallery";
 import { buildChecklist } from "./checklist";
 import { linkHostLabel } from "./link-embed";
 import type {
@@ -26,7 +27,8 @@ export type OutlineItem = {
   /** 링크 노드 주소와, 제목 대신 보일 이름(미리보기 제목·사이트). */
   url: string;
   linkLabel: string;
-  image: ImageReference | null;
+  /** 이미지 노드의 사진(사진 제목 포함). */
+  images: ImageReference[];
   checklist: { text: string; done: boolean }[];
   /** 캔버스 노드 안쪽. */
   section: OutlineSection | null;
@@ -117,7 +119,7 @@ function section(
       text: "",
       url: "",
       linkLabel: "",
-      image: null,
+      images: [],
       checklist: [],
       section: null,
       tags: (node.tags ?? []).flatMap((tagId) => {
@@ -138,7 +140,7 @@ function section(
           (node.url ? linkHostLabel(node.url) : "");
         break;
       case "image_node":
-        item.image = node.image;
+        item.images = nodeImages(node);
         break;
       case "checklist_node":
         item.checklist = buildChecklist(document, node.id).entries.map(
@@ -191,7 +193,7 @@ export function isEmptyItem(item: OutlineItem): boolean {
     case "text_node":
       return !item.text.trim();
     case "image_node":
-      return !item.image;
+      return !item.images.length;
     case "link_node":
       return !item.url;
     default:
