@@ -7,12 +7,19 @@ export const TEXT_FONTS = [
   { key: "mono", label: "고정폭", className: "font-code" },
 ] as const;
 
-export const TEXT_SIZES = [
-  { key: "sm", label: "작게", className: "text-[13px] leading-5" },
-  { key: "md", label: "보통", className: "text-sm leading-6" },
-  { key: "lg", label: "크게", className: "text-lg leading-7" },
-  { key: "xl", label: "아주 크게", className: "text-2xl leading-8" },
+/** 글자 크기(px) 범위. 직접 입력한 값은 이 안으로 맞춘다. */
+export const MIN_TEXT_SIZE = 8;
+export const MAX_TEXT_SIZE = 200;
+/** 크기 목록에 보이는 값. 맨 위에는 "자동"이 붙는다. */
+export const TEXT_SIZE_PRESETS = [
+  10, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 64, 72, 96,
 ] as const;
+/** 이전 문서가 저장한 이름 크기. 같은 px로 읽는다. */
+export const LEGACY_TEXT_SIZES = { sm: 13, md: 14, lg: 18, xl: 24 } as const;
+export const LEGACY_TEXT_SIZE_KEYS = Object.keys(LEGACY_TEXT_SIZES) as [
+  keyof typeof LEGACY_TEXT_SIZES,
+  ...(keyof typeof LEGACY_TEXT_SIZES)[],
+];
 
 export const TEXT_ALIGNS = [
   { key: "left", label: "왼쪽 정렬", className: "text-left" },
@@ -34,7 +41,8 @@ export const TEXT_COLORS = [
 
 type Keys<T extends readonly { key: string }[]> = T[number]["key"];
 export type TextFont = Keys<typeof TEXT_FONTS>;
-export type TextSize = Keys<typeof TEXT_SIZES>;
+/** px 정수, 노드에 맞추는 "auto", 또는 이전 문서의 이름 크기. */
+export type TextSize = number | "auto" | keyof typeof LEGACY_TEXT_SIZES;
 export type TextAlign = Keys<typeof TEXT_ALIGNS>;
 export type TextColor = Keys<typeof TEXT_COLORS>;
 
@@ -48,7 +56,7 @@ export type TextStyle = {
 
 export const DEFAULT_TEXT_STYLE = {
   font: "sans",
-  size: "md",
+  size: 14,
   bold: false,
   align: "left",
   color: "bark",
@@ -57,7 +65,6 @@ export const DEFAULT_TEXT_STYLE = {
 const keysOf = <T extends readonly { key: string }[]>(items: T) =>
   items.map((item) => item.key) as [Keys<T>, ...Keys<T>[]];
 export const TEXT_FONT_KEYS = keysOf(TEXT_FONTS);
-export const TEXT_SIZE_KEYS = keysOf(TEXT_SIZES);
 export const TEXT_ALIGN_KEYS = keysOf(TEXT_ALIGNS);
 export const TEXT_COLOR_KEYS = keysOf(TEXT_COLORS);
 
@@ -76,7 +83,7 @@ function find<T extends readonly { key: string }[]>(
 export function resolveTextStyle(style: TextStyle | undefined) {
   return {
     font: find(TEXT_FONTS, style?.font, DEFAULT_TEXT_STYLE.font),
-    size: find(TEXT_SIZES, style?.size, DEFAULT_TEXT_STYLE.size),
+    size: resolveTextSize(style?.size),
     align: find(TEXT_ALIGNS, style?.align, DEFAULT_TEXT_STYLE.align),
     color: find(TEXT_COLORS, style?.color, DEFAULT_TEXT_STYLE.color),
     bold: style?.bold ?? DEFAULT_TEXT_STYLE.bold,
@@ -92,5 +99,59 @@ export function mergeTextStyle(
   for (const key of Object.keys(next) as (keyof TextStyle)[])
     if (next[key] === undefined || next[key] === DEFAULT_TEXT_STYLE[key])
       delete next[key];
+  if (next.size === "md") delete next.size;
   return Object.keys(next).length ? next : undefined;
+}
+
+/** 저장된 크기를 그릴 px로. 자동이면 auto와 함께 기본 px(맞추기 전 값)를 준다. */
+function resolveTextSize(size: TextSize | undefined): {
+  auto: boolean;
+  px: number;
+} {
+  if (size === "auto") return { auto: true, px: DEFAULT_TEXT_STYLE.size };
+  if (typeof size === "number") return { auto: false, px: size };
+  if (size) return { auto: false, px: LEGACY_TEXT_SIZES[size] };
+  return { auto: false, px: DEFAULT_TEXT_STYLE.size };
+}
+
+/** 이전 이름 크기의 줄 간격은 그대로 두고, 나머지는 글자가 클수록 비율을 줄인다. */
+const LEGACY_LINE_HEIGHTS: Record<number, number> = {
+  13: 20,
+  14: 24,
+  18: 28,
+  24: 32,
+};
+export function lineHeightFor(px: number): number {
+  const legacy = LEGACY_LINE_HEIGHTS[px];
+  if (legacy) return legacy;
+  const ratio = px <= 14 ? 1.65 : px <= 20 ? 1.55 : px <= 32 ? 1.35 : 1.22;
+  return Math.round(px * ratio);
+}
+
+/** 크기 칸에 직접 쓴 글을 읽는다. 숫자는 정수로 반올림해 범위 안으로, 읽을 수 없으면 null. */
+export function parseTextSize(input: string): number | "auto" | null {
+  const value = input.trim().toLowerCase();
+  if (value === "자동" || value === "auto") return "auto";
+  const match = /^(\d+(?:\.\d+)?)\s*(?:px)?$/.exec(value);
+  if (!match) return null;
+  return Math.min(
+    MAX_TEXT_SIZE,
+    Math.max(MIN_TEXT_SIZE, Math.round(Number(match[1]))),
+  );
+}
+
+/** 칸에 들어가는(fits) 가장 큰 정수 크기를 이분 탐색으로 찾는다. 하나도 안 들어가면 최솟값. */
+export function fitTextSize(
+  fits: (px: number) => boolean,
+  min = MIN_TEXT_SIZE,
+  max = MAX_TEXT_SIZE,
+): number {
+  let low = min;
+  let high = max;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (fits(middle)) low = middle;
+    else high = middle - 1;
+  }
+  return low;
 }

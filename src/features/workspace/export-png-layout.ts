@@ -103,3 +103,18 @@ export function wrapText(
   }
   return out;
 }
+
+/**
+ * 자동 글자 크기 판정: 낱말이 하나도 잘리지 않고(띄어쓰기에서만 줄바꿈) 줄 수 × 줄 높이가
+ * 칸 높이 안에 들어가는지. 화면의 자동 크기와 같은 규칙이다.
+ */
+export function textFitsBox(
+  text: string,
+  box: { width: number; height: number },
+  lineHeight: number,
+  measure: (value: string) => number,
+): boolean {
+  const words = text.split(/\s+/).filter(Boolean);
+  if (words.some((word) => measure(word) > box.width)) return false;
+  return wrapText(text, box.width, measure).length * lineHeight <= box.height;
+}

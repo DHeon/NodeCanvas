@@ -10,6 +10,7 @@ import { buildDocx } from "../src/features/workspace/export-docx";
 import {
   contentBounds,
   exportScale,
+  textFitsBox,
   wrapText,
 } from "../src/features/workspace/export-png-layout";
 import type {
@@ -403,4 +404,21 @@ test("글은 폭에 맞게 낱말 단위로 줄바꿈하고, 긴 낱말은 글�
     "사",
   ]);
   assert.deepEqual(wrapText("한 줄\n\n둘", 100, measure), ["한 줄", "", "둘"]);
+});
+
+test("자동 크기 판정: 낱말이 폭을 넘으면(글자 단위로 잘려야 하면) 들어가지 않은 것이다", () => {
+  // 글자 하나가 크기(px)만큼 넓다고 본다.
+  const fits = (text: string, px: number, width: number, height: number) =>
+    textFitsBox(
+      text,
+      { width, height },
+      px * 1.5,
+      (value) => value.length * px,
+    );
+  // "안녕하세요" 다섯 글자: 20px이면 100px 폭에 딱 맞고 21px이면 넘친다.
+  assert.equal(fits("안녕하세요", 20, 100, 500), true);
+  assert.equal(fits("안녕하세요", 21, 100, 500), false);
+  // 낱말 사이에서는 줄을 바꿔도 되고, 줄 수 × 줄 높이가 높이를 넘으면 안 된다.
+  assert.equal(fits("가나 다라 마바", 20, 100, 90), true);
+  assert.equal(fits("가나 다라 마바", 20, 100, 50), false);
 });
