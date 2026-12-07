@@ -32,7 +32,7 @@ HTTP IP 접속은 localhost와 다른 origin입니다. 인증 테스트는 우�
 로컬 DB와 서버가 실행된 별도 터미널에서:
 
 ```powershell
-npx tsx scripts/test-auth-projects.ts
+npm run test:integration
 ```
 
 테스트는 로컬 주소만 허용하며, 무작위 이메일의 임시 사용자 두 명을 생성합니다.

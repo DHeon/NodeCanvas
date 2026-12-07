@@ -74,7 +74,7 @@ npm run build
 로컬 서버와 Docker DB를 켠 뒤 통합 테스트:
 
 ```powershell
-node --import tsx scripts/test-workspace-images-integration.ts
+npm run test:integration
 ```
 
 통합 테스트는 임시 계정과 프로젝트만 생성하고 finally에서 해당 데이터만 제거한다. 익명·타 사용자·잘못된 Origin·과대 파일·위장 파일·다른 프로젝트 이미지 참조를 거절하는지, 업로드·DB 저장·문서 재조회·Undo용 자산 보존·프로젝트 삭제 연쇄를 검증한다.

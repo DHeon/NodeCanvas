@@ -2,13 +2,15 @@ import "dotenv/config";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
-import { loginSchema } from "../src/features/auth/login-schema";
-import { getLoginDestination } from "../src/features/auth/login-destination";
+import { loginSchema } from "../../src/features/auth/login-schema";
+import { getLoginDestination } from "../../src/features/auth/login-destination";
 
 // Local integration test: starts no server, creates only isolated temporary users,
 // and removes those exact users (with their cascading projects/sessions) in finally.
 async function main() {
-  const base = new URL(process.env.BETTER_AUTH_URL!);
+  const base = new URL(
+    process.env.NONO_TEST_BASE_URL ?? "http://localhost:3000",
+  );
   const db = new URL(process.env.DATABASE_URL!);
   assert(
     ["localhost", "127.0.0.1"].includes(base.hostname),
@@ -67,10 +69,29 @@ async function main() {
     }
     console.log("PASS: login validation and safe return URLs");
 
-    const anonymous = await request("/dashboard");
-    assert.equal(anonymous.status, 307);
-    assert(anonymous.headers.get("location")?.startsWith("/login?next="));
-    assert.equal((await request("/projects/" + randomUUID())).status, 307);
+    // 불러오는 중 화면이 먼저 나가는 페이지는 200으로 스트리밍한 뒤 본문 안의 지시로 옮겨 간다.
+    const assertLoginRedirect = async (response: Response) => {
+      if (response.status === 307) {
+        assert(response.headers.get("location")?.startsWith("/login?next="));
+        return;
+      }
+      assert.equal(response.status, 200);
+      assert.match(
+        await response.text(),
+        /NEXT_REDIRECT;replace;\/login\?next=/,
+      );
+    };
+    // 없거나 남의 프로젝트는 404 화면만 보이고 내용은 새지 않아야 한다.
+    const assertNotFound = async (response: Response, hidden?: string) => {
+      const html = await response.text();
+      if (response.status !== 404) {
+        assert.equal(response.status, 200);
+        assert(html.includes("NEXT_HTTP_ERROR_FALLBACK;404"));
+      }
+      if (hidden) assert(!html.includes(hidden));
+    };
+    await assertLoginRedirect(await request("/dashboard"));
+    await assertLoginRedirect(await request("/projects/" + randomUUID()));
     console.log("PASS: anonymous dashboard/project redirects");
 
     for (const email of emails) {
@@ -115,7 +136,7 @@ async function main() {
         "server action fields must be rendered",
       );
       if (cookie === a.cookie) {
-        assert(html.includes("아직 생성된 프로젝트가 없습니다."));
+        assert(html.includes("첫 프로젝트에 이름을 붙이면"));
         form.set("title", "   ");
         const invalid = await request("/dashboard", {
           method: "POST",
@@ -186,15 +207,15 @@ async function main() {
       const other = await request("/projects/" + otherId, {
         headers: { Cookie: user.cookie },
       });
-      assert.equal(other.status, 404);
+      await assertNotFound(other, otherTitle);
       const malformed = await request("/projects/not-a-uuid", {
         headers: { Cookie: user.cookie },
       });
-      assert.equal(malformed.status, 404);
+      await assertNotFound(malformed);
       const missing = await request("/projects/" + randomUUID(), {
         headers: { Cookie: user.cookie },
       });
-      assert.equal(missing.status, 404);
+      await assertNotFound(missing);
     }
     console.log(
       "PASS: per-user lists, own access, foreign/missing/invalid project denial",
@@ -211,7 +232,7 @@ async function main() {
     const revoked = await request("/dashboard", {
       headers: { Cookie: a.cookie },
     });
-    assert.equal(revoked.status, 307);
+    await assertLoginRedirect(revoked);
     console.log(
       "PASS: safe redirect and revoked-session rejection after logout",
     );
