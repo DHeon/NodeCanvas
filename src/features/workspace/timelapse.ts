@@ -143,7 +143,8 @@ export function buildDocument(entries: Entries): WorkspaceDocument {
   return build("");
 }
 
-function sameValue(a: unknown, b: unknown): boolean {
+/** 두 값이 같은 JSON인지(객체 키 순서와 undefined 값은 무시, 배열 순서는 따진다). */
+export function sameValue(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (typeof a !== "object" || typeof b !== "object" || !a || !b) return false;
   if (Array.isArray(a) !== Array.isArray(b)) return false;

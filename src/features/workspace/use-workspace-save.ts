@@ -3,8 +3,10 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import type { WorkspaceDocument } from "./types";
 import { useAutosave } from "./use-autosave";
+import { sameValue } from "./timelapse";
 import {
   loadWorkspaceDocument,
+  saveWorkspaceChanges,
   saveWorkspaceDocument,
   WorkspaceSaveError,
 } from "./workspace-save-client";
@@ -66,22 +68,26 @@ export function useWorkspaceSave({
   }, [hasUnsavedChanges]);
 
   // 앱 안 이동(뒤로 가기 포함)으로 편집기를 벗어날 때 남은 변경을 마지막으로 보낸다.
+  // 바뀐 부분만 보내므로 큰 문서도 브라우저의 64KB 제한 안에 들어간다.
   const exitSaveRef = useRef({
     pending: false,
+    base: savedDocument,
     document: rootDocument,
   });
   useEffect(() => {
     exitSaveRef.current = {
       pending: hasUnsavedChanges && !hasConflict && !isSaving,
+      base: savedDocument,
       document: rootDocument,
     };
   });
   useEffect(() => {
     return () => {
-      const { pending, document } = exitSaveRef.current;
+      const { pending, base, document } = exitSaveRef.current;
       if (!pending || unconfirmedSaveRef.current) return;
-      void saveWorkspaceDocument(
+      void saveWorkspaceChanges(
         projectId,
+        base,
         document,
         documentVersionRef.current,
         { keepalive: true },
@@ -107,6 +113,8 @@ export function useWorkspaceSave({
     setIsSaving(true);
     setSaveError("");
     const documentToSave = rootDocument;
+    // 서버의 documentVersionRef 버전 문서. 바뀐 부분은 이 문서를 기준으로 계산한다.
+    let base = savedDocument;
 
     try {
       // 응답을 놓친 저장은 사용자 재시도 시에만 서버 상태를 확인한다.
@@ -115,9 +123,10 @@ export function useWorkspaceSave({
         const server = await loadWorkspaceDocument(projectId);
         if (
           server.documentVersion === previous.version + 1 &&
-          JSON.stringify(server.document) === JSON.stringify(previous.document)
+          sameValue(server.document, previous.document)
         ) {
           documentVersionRef.current = server.documentVersion;
+          base = previous.document;
           setSavedDocument(previous.document);
           unconfirmedSaveRef.current = null;
           if (documentToSave === previous.document) return;
@@ -134,11 +143,15 @@ export function useWorkspaceSave({
         document: documentToSave,
         version: versionToSave,
       };
-      const version = await saveWorkspaceDocument(
-        projectId,
-        documentToSave,
-        versionToSave,
-      );
+      // 덮어쓰기는 서버 문서가 기준이 아니므로 문서 전체를 보낸다.
+      const version = overwrite
+        ? await saveWorkspaceDocument(projectId, documentToSave, versionToSave)
+        : await saveWorkspaceChanges(
+            projectId,
+            base,
+            documentToSave,
+            versionToSave,
+          );
       documentVersionRef.current = version;
       setSavedDocument(documentToSave);
       setLastSavedAt(new Date());
