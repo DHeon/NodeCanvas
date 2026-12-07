@@ -1,10 +1,14 @@
 import { z } from "zod";
 import { getSession } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
+import { listProjectImageIds } from "@/features/workspace/image-store";
 
 export const runtime = "nodejs";
 
-/** 타임랩스 기록(오래된 순). 각 항목은 { baseline, patch, createdAt }. */
+/**
+ * 타임랩스 기록(오래된 순). 각 항목은 { baseline, patch, createdAt }.
+ * images는 아직 남아 있는 사진 id라, 재생할 때 지운 사진을 건너뛰는 데 쓴다.
+ */
 export async function GET(
   _request: Request,
   { params }: { params: Promise<{ projectId: string }> },
@@ -37,7 +41,7 @@ export async function GET(
       select: { baseline: true, patch: true, createdAt: true },
     });
     return Response.json(
-      { history: rows },
+      { history: rows, images: await listProjectImageIds(projectId) },
       { headers: { "Cache-Control": "no-store" } },
     );
   } catch (error) {

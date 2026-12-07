@@ -9,7 +9,10 @@ import { walkWorkspaceNodes } from "@/features/workspace/workspace-tree";
 import { nodeImages } from "@/features/workspace/image-gallery";
 import { recordHistory } from "@/features/workspace/history-server";
 import { applySavePatch } from "@/features/workspace/save-patch";
-import { findImageInfo } from "@/features/workspace/image-store";
+import {
+  findImageInfo,
+  sweepProjectImages,
+} from "@/features/workspace/image-store";
 import type { WorkspaceDocument } from "@/features/workspace/types";
 
 export const runtime = "nodejs";
@@ -282,6 +285,11 @@ async function commitDocument(
       document,
       expectedVersion + 1,
     ).catch((error) => console.error("타임랩스 기록 실패:", error));
+
+  // 사진 정리도 부가 일이라 실패해도 저장은 그대로 두고 다음 저장 때 다시 한다.
+  await sweepProjectImages(projectId, document).catch((error) =>
+    console.error("사진 정리 실패:", error),
+  );
 
   return Response.json(
     {
