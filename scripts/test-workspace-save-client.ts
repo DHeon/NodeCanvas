@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { createWorkspace } from "../src/features/workspace/create-workspace";
 import {
   loadWorkspaceDocument,
+  saveWorkspaceChanges,
   saveWorkspaceDocument,
   WorkspaceSaveError,
 } from "../src/features/workspace/workspace-save-client";
@@ -200,4 +201,103 @@ test("연결 생성·삭제 문서는 기존 저장 요청과 조회 형식으�
       assert.deepEqual((await loadWorkspaceDocument("test")).document, deleted);
     },
   );
+});
+
+function noteDocument(title: string) {
+  const document = createWorkspace();
+  document.nodes.push({
+    id: "a1b2c3d4-0000-4000-8000-000000000001",
+    type: "text_node",
+    position: { x: 0, y: 0 },
+    width: 320,
+    height: 220,
+    title,
+    text: "",
+  });
+  return document;
+}
+
+test("바뀐 부분만 PATCH로 보낸다", async () => {
+  const base = noteDocument("처음");
+  const next = noteDocument("고침");
+  const sent: { method?: string; body: unknown }[] = [];
+  await withFetch(
+    async (_url, init) => {
+      sent.push({ method: init?.method, body: JSON.parse(String(init?.body)) });
+      return Response.json({ documentVersion: 8 });
+    },
+    async () => {
+      assert.equal(await saveWorkspaceChanges("p", base, next, 7), 8);
+    },
+  );
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].method, "PATCH");
+  const body = sent[0].body as {
+    patch: { set: [string, unknown][]; del: string[] };
+    expectedVersion: number;
+  };
+  assert.equal(body.expectedVersion, 7);
+  assert.equal(body.patch.set.length, 1);
+  assert.equal((body.patch.set[0][1] as { title: string }).title, "고침");
+  assert.ok(!("document" in body));
+});
+
+test("서버가 바뀐 부분을 얹지 못하면(422) 문서 전체를 다시 보낸다", async () => {
+  const next = noteDocument("고침");
+  const methods: (string | undefined)[] = [];
+  await withFetch(
+    async (_url, init) => {
+      methods.push(init?.method);
+      return init?.method === "PATCH"
+        ? Response.json({}, { status: 422 })
+        : Response.json({ documentVersion: 2 });
+    },
+    async () => {
+      assert.equal(
+        await saveWorkspaceChanges("p", noteDocument("처음"), next, 1),
+        2,
+      );
+    },
+  );
+  assert.deepEqual(methods, ["PATCH", "PUT"]);
+});
+
+test("충돌(409)은 전체 저장으로 넘기지 않고 그대로 알린다", async () => {
+  let calls = 0;
+  await withFetch(
+    async () => {
+      calls++;
+      return Response.json({}, { status: 409 });
+    },
+    async () => {
+      await assert.rejects(
+        saveWorkspaceChanges("p", noteDocument("a"), noteDocument("b"), 1),
+        (error: unknown) =>
+          error instanceof WorkspaceSaveError && error.status === 409,
+      );
+    },
+  );
+  assert.equal(calls, 1);
+});
+
+test("바뀐 것이 없으면 요청하지 않고 버전을 그대로 둔다", async () => {
+  let calls = 0;
+  await withFetch(
+    async () => {
+      calls++;
+      return Response.json({ documentVersion: 99 });
+    },
+    async () => {
+      assert.equal(
+        await saveWorkspaceChanges(
+          "p",
+          noteDocument("a"),
+          noteDocument("a"),
+          5,
+        ),
+        5,
+      );
+    },
+  );
+  assert.equal(calls, 0);
 });

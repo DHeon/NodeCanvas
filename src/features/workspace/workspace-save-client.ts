@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { buildSavePatch } from "./save-patch";
+import { isEmptyPatch } from "./timelapse";
 import type { WorkspaceDocument } from "./types";
 import { workspaceDocumentSchema } from "./workspace-schema";
 
@@ -41,25 +43,73 @@ async function requestDocument(projectId: string, init?: RequestInit) {
   }
 }
 
-export async function saveWorkspaceDocument(
+async function writeDocument(
   projectId: string,
-  document: WorkspaceDocument,
+  method: "PUT" | "PATCH",
+  body: object,
   expectedVersion: number,
-  options: { keepalive?: boolean } = {},
+  options: { keepalive?: boolean },
 ): Promise<number> {
-  const body = await requestDocument(projectId, {
-    method: "PUT",
+  const response = await requestDocument(projectId, {
+    method,
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ document, expectedVersion }),
+    body: JSON.stringify({ ...body, expectedVersion }),
     // 화면을 떠나는 중에도 요청이 끝나도록 한다(본문 64KB 이하일 때만 브라우저가 허용).
     keepalive: options.keepalive,
   });
   const result = z
     .object({ documentVersion: z.number().int().nonnegative() })
-    .parse(body);
+    .parse(response);
   if (result.documentVersion !== expectedVersion + 1)
     throw new Error("저장 응답의 버전을 확인하지 못했습니다.");
   return result.documentVersion;
+}
+
+/** 문서 전체를 저장한다. 덮어쓰기처럼 서버 문서를 기준으로 삼을 수 없을 때 쓴다. */
+export function saveWorkspaceDocument(
+  projectId: string,
+  document: WorkspaceDocument,
+  expectedVersion: number,
+  options: { keepalive?: boolean } = {},
+): Promise<number> {
+  return writeDocument(
+    projectId,
+    "PUT",
+    { document },
+    expectedVersion,
+    options,
+  );
+}
+
+/**
+ * base(expectedVersion으로 저장된 문서)에서 바뀐 부분만 보내 document를 저장한다.
+ * 바뀐 부분으로 같은 문서를 만들 수 없거나 서버가 얹지 못하면(422) 문서 전체를 보낸다.
+ * 바뀐 것이 없으면 요청하지 않고 expectedVersion을 그대로 돌려준다.
+ */
+export async function saveWorkspaceChanges(
+  projectId: string,
+  base: WorkspaceDocument,
+  document: WorkspaceDocument,
+  expectedVersion: number,
+  options: { keepalive?: boolean } = {},
+): Promise<number> {
+  const patch = buildSavePatch(base, document);
+  if (patch && isEmptyPatch(patch)) return expectedVersion;
+  if (patch) {
+    try {
+      return await writeDocument(
+        projectId,
+        "PATCH",
+        { patch },
+        expectedVersion,
+        options,
+      );
+    } catch (error) {
+      if (!(error instanceof WorkspaceSaveError && error.status === 422))
+        throw error;
+    }
+  }
+  return saveWorkspaceDocument(projectId, document, expectedVersion, options);
 }
 
 export async function loadWorkspaceDocument(projectId: string) {

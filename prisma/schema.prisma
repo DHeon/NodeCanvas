@@ -54,16 +54,19 @@ model ImageAsset {
 
 /// 타임랩스 기록: 저장마다 바뀐 항목(timelapse.ts의 Patch). seq 순서로 재생한다.
 model ProjectHistory {
-  id        String   @id @default(uuid()) @db.Uuid
-  seq       Int      @default(autoincrement())
-  projectId String   @db.Uuid
-  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  id              String   @id @default(uuid()) @db.Uuid
+  seq             Int      @default(autoincrement())
+  projectId       String   @db.Uuid
+  project         Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
   /// 기록이 시작되기 전에 이미 있던 내용(재생할 때 순서를 추정해 펼친다).
-  baseline  Boolean  @default(false)
-  patch     Json     @db.JsonB
-  createdAt DateTime @default(now())
+  baseline        Boolean  @default(false)
+  patch           Json     @db.JsonB
+  /// 이 저장으로 만들어진 문서 버전(기준 기록은 그 직전 버전). 이 칸이 생기기 전 기록은 비어 있다.
+  documentVersion Int?
+  createdAt       DateTime @default(now())
 
   @@index([projectId, seq])
+  @@index([projectId, documentVersion])
   @@map("project_history")
 }
 
