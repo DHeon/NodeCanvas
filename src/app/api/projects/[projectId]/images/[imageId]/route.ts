@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { getSession } from "@/lib/session";
-import { prisma } from "@/lib/prisma";
+import { readImage } from "@/features/workspace/image-store";
 
 export const runtime = "nodejs";
 
@@ -17,15 +17,12 @@ export async function GET(
       !z.uuid().safeParse(imageId).success
     )
       return new Response(null, { status: 400 });
-    const asset = await prisma.imageAsset.findFirst({
-      where: { id: imageId, projectId, project: { ownerId: session.user.id } },
-      select: { data: true },
-    });
-    if (!asset) return new Response(null, { status: 404 });
-    return new Response(Uint8Array.from(asset.data), {
+    const data = await readImage(projectId, imageId, session.user.id);
+    if (!data) return new Response(null, { status: 404 });
+    return new Response(data, {
       headers: {
         "Content-Type": "image/webp",
-        "Content-Length": String(asset.data.byteLength),
+        "Content-Length": String(data.byteLength),
         "Cache-Control": "private, no-store",
         "X-Content-Type-Options": "nosniff",
         "Content-Disposition": 'inline; filename="image.webp"',

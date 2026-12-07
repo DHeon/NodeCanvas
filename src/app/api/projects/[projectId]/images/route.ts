@@ -8,6 +8,7 @@ import {
   normalizeImage,
   readImageBody,
 } from "@/features/workspace/image-upload-server";
+import { saveImage } from "@/features/workspace/image-store";
 
 export const runtime = "nodejs";
 
@@ -57,9 +58,9 @@ export async function POST(
         { status: 415 },
       );
     const image = await normalizeImage(await readImageBody(request));
-    const asset = await prisma.imageAsset.create({
-      data: { projectId, ...image, data: new Uint8Array(image.data) },
-      select: { id: true, width: true, height: true, byteLength: true },
+    const asset = await saveImage(projectId, {
+      ...image,
+      data: new Uint8Array(image.data),
     });
     return Response.json(asset, {
       status: 201,

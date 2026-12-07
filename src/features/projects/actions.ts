@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { removeProjectImages } from "@/features/workspace/image-store";
 import { requireSession } from "@/lib/session";
 
 const titleSchema = z
@@ -145,6 +146,11 @@ export async function deleteProject(
       success: false,
     };
   }
+
+  // 사진 정리는 실패해도 프로젝트 삭제는 이미 끝났으니 알리지 않는다.
+  await removeProjectImages(idResult.data).catch((error) =>
+    console.error("사진 정리 실패:", error),
+  );
 
   revalidatePath("/dashboard");
   revalidatePath(`/projects/${idResult.data}`);
