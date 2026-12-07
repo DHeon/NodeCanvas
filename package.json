@@ -8,7 +8,11 @@
     "start": "next start",
     "lint": "eslint",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test \"scripts/test-*.ts\"",
+    "test:integration": "node --import tsx --test --test-concurrency=1 \"scripts/integration/*.ts\"",
+    "check": "npm run typecheck && npm run lint && npm test"
   },
   "dependencies": {
     "@better-auth/prisma-adapter": "^1.7.5",

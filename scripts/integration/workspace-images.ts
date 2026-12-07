@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import sharp from "sharp";
-import { createWorkspace } from "../src/features/workspace/create-workspace";
-import type { ImageNode } from "../src/features/workspace/types";
+import { createWorkspace } from "../../src/features/workspace/create-workspace";
+import type { ImageNode } from "../../src/features/workspace/types";
 
 // 로컬 DB/서버에서만 실행. 이 실행에서 생성한 사용자와 프로젝트만 finally에서 삭제한다.
 async function main() {

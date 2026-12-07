@@ -42,7 +42,7 @@
 
 ```powershell
 node --import tsx --test scripts/test-workspace-tree.ts
-node --import tsx scripts/test-workspace-images-integration.ts
+npm run test:integration
 ```
 
 단위 테스트는 중첩 문서 왕복, 다른 공간 간 연결·ID 중복 거절, 깊이·전체 노드 수 제한, 경로 수정의 구조 공유, 삭제 후 Undo 복구, 업로드 결과 경로 고정을 검사한다. 통합 테스트(로컬 서버·Docker DB 필요)는 중첩 문서 저장·재조회, 하위 공간 안 다른 프로젝트 이미지 참조 거절, 오래된 버전 저장 충돌을 검사한다.
