@@ -127,13 +127,17 @@ test("자동 저장은 서버에만 하고 브라우저 보관·복구는 하지
       "utf8",
     );
   const source = read("workspace.tsx");
+  const saving = read("use-workspace-save.ts");
+  const header = read("workspace-header.tsx");
   const autosave = read("use-autosave.ts");
   // 저장 버튼·Ctrl+S·편집 멈춤 뒤 자동 저장이 모두 같은 saveWorkspace를 쓴다.
-  assert.ok(source.includes("onClick={() => void saveWorkspace()}"));
-  assert.ok(source.includes("save: saveWorkspace"));
-  assert.ok(source.includes('addEventListener("beforeunload"'));
+  assert.ok(source.includes("onSave={() => void saveWorkspace()}"));
+  assert.ok(header.includes("onClick={onSave}"));
+  assert.ok(source.includes("void saveWorkspace();"));
+  assert.ok(saving.includes("save: saveWorkspace"));
+  assert.ok(saving.includes('addEventListener("beforeunload"'));
   assert.ok(autosave.includes("AUTOSAVE_DELAY"));
-  for (const file of [source, autosave])
+  for (const file of [source, saving, autosave])
     for (const removed of [
       "localStorage",
       "sessionStorage",

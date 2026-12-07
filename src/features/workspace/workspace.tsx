@@ -1,7 +1,5 @@
 "use client";
 
-import Link from "next/link";
-import Image from "next/image";
 import { useSearchParams } from "next/navigation";
 import {
   useCallback,
@@ -23,13 +21,7 @@ import type {
 import TextNodeView from "./text-node-view";
 import ImageNodeView from "./image-node-view";
 import CanvasNodeView from "./canvas-node-view";
-import {
-  ArrowLeftIcon,
-  FitIcon,
-  MinusIcon,
-  PlusIcon,
-  SearchIcon,
-} from "./icons";
+import { FitIcon } from "./icons";
 import {
   countNestedMatches,
   hasSearchTerms,
@@ -39,21 +31,11 @@ import {
 } from "./search";
 import SearchPanel from "./search-panel";
 import {
-  archiveFileName,
-  buildArchive,
-  referencedImageIds,
-} from "./project-archive";
-import {
   clearImportNotice,
   peekImportNotice,
 } from "@/features/projects/import-project-button";
 import { roleForConnectedNode, setRole, setTodoDone } from "./roles";
-import {
-  copiesNodes,
-  hasSelectedText,
-  spaceBelongsToControl,
-  wheelStaysInRegion,
-} from "./keyboard-targets";
+import { copiesNodes, hasSelectedText } from "./keyboard-targets";
 import {
   addChecklistItem,
   buildChecklist,
@@ -86,18 +68,7 @@ import LinkNodeView from "./link-node-view";
 import useLinkPreviews from "./use-link-previews";
 import { normalizeLinkUrl } from "./link-embed";
 import { mergeTextStyle, type TextStyle } from "./text-style";
-import {
-  attachTag,
-  countTagUsage,
-  createOrFindTag,
-  deleteTag,
-  detachTag,
-  MAX_NODE_TAGS,
-  recolorTag,
-  renameTag,
-} from "./tags";
-import ShortcutHelp from "./shortcut-help";
-import { useAutosave } from "./use-autosave";
+import { countTagUsage } from "./tags";
 import { countNodes, duplicateNodes } from "./node-clone";
 import {
   DEFAULT_CONNECTION_COLOR,
@@ -115,7 +86,7 @@ import {
 } from "./image-gallery";
 import WorkspaceToolbar, { type WorkspaceTool } from "./workspace-toolbar";
 import DrawingLayer from "./drawing-layer";
-import { buildTimelapseFrames, type Patch } from "./timelapse";
+import { fetchTimelapseFrames } from "./timelapse-client";
 import TimelapsePlayer, { type TimelapseState } from "./timelapse-player";
 import DrawOptions from "./draw-options";
 import {
@@ -135,17 +106,11 @@ import {
   MAX_STROKES_PER_CANVAS,
   simplifyPoints,
   type DrawingStroke,
-  type StrokeWidth,
 } from "./drawing";
-import WorkspaceMenu, { type ExportKind } from "./workspace-menu";
-import { buildDocx, type DocxImage } from "./export-docx";
-import { bitmapToPng, downloadBlob, fetchImageBitmaps } from "./export-images";
-import { buildMarkdownZip } from "./export-markdown";
-import { buildOutline, safeFileName } from "./export-outline";
-import { renderCanvasPng } from "./export-png";
+import WorkspaceMenu from "./workspace-menu";
 import { applyCanvasSettings, getFitCamera } from "./canvas-settings";
 import ConnectionLayer from "./connection-layer";
-import { createWorkspace, expandLegacyCanvas } from "./create-workspace";
+import { expandLegacyCanvas } from "./create-workspace";
 import {
   canvasNodeTitle,
   MAX_CANVAS_DEPTH,
@@ -168,11 +133,31 @@ import {
   createWorkspaceHistory,
   workspaceHistoryReducer,
 } from "./workspace-history";
+import { useWorkspaceSave } from "./use-workspace-save";
+import { useCanvasWheel } from "./use-canvas-wheel";
+import { useHeldKeys } from "./use-held-keys";
+import { useTagActions } from "./use-tag-actions";
+import WorkspaceHeader from "./workspace-header";
+import CanvasBreadcrumb from "./canvas-breadcrumb";
+import { gridBackground } from "./canvas-grid";
+import { writeCanvasPath } from "./canvas-path";
+import { createNode, newNodeSize } from "./node-factory";
 import {
-  loadWorkspaceDocument,
-  saveWorkspaceDocument,
-  WorkspaceSaveError,
-} from "./workspace-save-client";
+  CONNECT_MENU_MIN_DRAG,
+  DRAW_MIN_DISTANCE,
+  ERASER_RADIUS,
+  canvasCursor,
+  NUDGE_STEP,
+  NUDGE_STEP_LARGE,
+  ZOOM_MAX,
+  ZOOM_MIN,
+  type ClipboardInput,
+  type ConnectMenuState,
+  type ContextMenuState,
+  type Gesture,
+  type SelectionRect,
+} from "./workspace-interaction";
+import { useWorkspaceExport } from "./use-workspace-export";
 
 import type {
   Camera,
@@ -195,166 +180,6 @@ type WorkspaceProps = {
   initialDocument: WorkspaceDocument;
   initialVersion: number;
 };
-
-type Gesture =
-  | {
-      kind: "pan";
-      pointerId: number;
-      // 휠 클릭(1) 또는 Space + 왼쪽 버튼(0).
-      button: number;
-      startPointer: Point;
-      startCamera: Point;
-    }
-  | {
-      kind: "node";
-      moved: boolean;
-      pointerId: number;
-      startPointer: Point;
-      startPositions: Map<string, Point>;
-      bounds: { left: number; top: number; right: number; bottom: number };
-      zoom: number;
-      /** 놓으면 들어갈 그룹(끄는 노드가 모두 그룹 없을 때만). */
-      joinGroupId?: string | null;
-    }
-  | {
-      kind: "resize";
-      pointerId: number;
-      startPointer: Point;
-      nodeId: string;
-      startWidth: number;
-      startHeight: number;
-      zoom: number;
-    }
-  | {
-      kind: "marquee";
-      pointerId: number;
-      startPointer: Point;
-      startCanvas: Point;
-      zoom: number;
-      initialSelection: string[];
-      additive: boolean;
-      moved: boolean;
-    }
-  | {
-      kind: "connect";
-      pointerId: number;
-      startPointer: Point;
-      source: ConnectionEndpoint;
-      /** 다중 선택이면 함께 잇는 나머지 노드(잡은 점과 같은 변). */
-      others: ConnectionEndpoint[];
-    }
-  | {
-      // 펜: 손을 뗄 때 시작한 공간(path)에 한 번에 붙인다.
-      kind: "draw";
-      pointerId: number;
-      startPointer: Point;
-      path: string[];
-      points: number[];
-      color: ConnectionColor;
-      width: StrokeWidth;
-      zoom: number;
-    }
-  | {
-      // 지우개: begin~commit 사이에 문지른 것 전체가 Undo 한 단계.
-      kind: "erase";
-      pointerId: number;
-      startPointer: Point;
-      path: string[];
-      last: Point;
-      zoom: number;
-      limitHit: boolean;
-    }
-  | {
-      // 칼: Ctrl을 누른 채 빈 곳을 그어 지나간 연결선을 한 번에 끊는다.
-      kind: "cut";
-      pointerId: number;
-      startPointer: Point;
-      points: Point[];
-      hits: Set<string>;
-    };
-
-/** Ctrl을 누르고 있을 때의 칼 모양 포인터. 칼끝(왼쪽 아래)이 클릭 지점이다. */
-const KNIFE_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(
-  "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'><path d='M2 22 12.5 8.5 15.5 11.5Z' fill='#fff' stroke='#30382d' stroke-width='1.4' stroke-linejoin='round'/><path d='M13 8 18 3 21 6 16 11Z' fill='#30382d' stroke='#30382d' stroke-width='1.4' stroke-linejoin='round'/></svg>",
-)}") 2 22, crosshair`;
-
-// 화면 기준 거리. 캔버스 단위로는 zoom으로 나눈다.
-const DRAW_MIN_DISTANCE = 1.5;
-const ERASER_RADIUS = 10;
-
-type SelectionRect = Point & { width: number; height: number };
-
-function inheritViewSettings(
-  document: WorkspaceDocument,
-  parent: WorkspaceDocument["canvas"],
-): WorkspaceDocument {
-  const canvas = { ...document.canvas };
-  if (parent.lineStyle) canvas.lineStyle = parent.lineStyle;
-  if (parent.grid !== undefined) canvas.grid = parent.grid;
-  return { ...document, canvas };
-}
-
-function writeCanvasPath(path: readonly string[], mode: "push" | "replace") {
-  const params = new URLSearchParams(window.location.search);
-  if (path.length) params.set("canvas", path.join("."));
-  else params.delete("canvas");
-  const query = params.toString();
-  const url = query ? `?${query}` : window.location.pathname;
-  if (mode === "push") window.history.pushState(null, "", url);
-  else window.history.replaceState(null, "", url);
-}
-
-const NUDGE_STEP = 8;
-const NUDGE_STEP_LARGE = 40;
-// 연결점을 눌렀다 떼기만 한 것과 빈 곳으로 끌어 놓은 것을 가르는 화면 거리.
-const CONNECT_MENU_MIN_DRAG = 8;
-
-/** 연결선을 빈 곳에 놓았을 때 뜨는 노드 종류 메뉴. */
-/** 우클릭 메뉴 상태. field는 글자 메뉴에서 연 칸과 그때의 선택 범위. */
-type ContextMenuState = {
-  left: number;
-  top: number;
-  point: Point;
-  kind: "nodes" | "paste" | "text";
-  field?: {
-    element: HTMLInputElement | HTMLTextAreaElement;
-    start: number;
-    end: number;
-  };
-};
-
-/** 복사·잘라내기·붙여넣기 이벤트에서 쓰는 부분(문서 이벤트와 테스트 흉내 모두). */
-type ClipboardInput = {
-  target: EventTarget | null;
-  clipboardData: DataTransfer | null;
-  preventDefault: () => void;
-};
-
-type ConnectMenuState = {
-  /** 뷰포트 기준 위치. */
-  left: number;
-  top: number;
-  /** 놓은 자리(캔버스 좌표). 새 노드의 연결점이 여기에 온다. */
-  point: Point;
-  source: ConnectionEndpoint;
-  others: ConnectionEndpoint[];
-};
-const ZOOM_MIN = 0.1;
-const ZOOM_MAX = 2;
-const timeFormat = new Intl.DateTimeFormat("ko", {
-  hour: "2-digit",
-  minute: "2-digit",
-});
-const iconButtonClassName =
-  "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-rule bg-white text-bark-soft hover:bg-mist focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-moss-deep active:bg-mist-deep disabled:cursor-not-allowed disabled:opacity-40";
-const zoomButtonClassName =
-  "inline-flex h-8 w-8 items-center justify-center text-bark-soft first:rounded-l-lg last:rounded-r-lg hover:bg-mist focus-visible:outline-2 focus-visible:outline-moss-deep";
-const quietButtonClassName =
-  "shrink-0 rounded-lg border border-rule bg-white px-3 py-1.5 text-sm hover:bg-mist focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-moss-deep active:bg-mist-deep";
-// 캔버스 점 격자 색: 세이지 바탕(field) 위에서 보일 만큼만.
-const GRID_DOT_COLOR = "var(--color-sage-dot)";
-/** 화면에서 점 사이가 이보다 좁아지면 점 간격을 한 단계 넓힌다(px). */
-const GRID_MIN_SPACING = 18;
 
 export default function Workspace({
   projectId,
@@ -455,14 +280,6 @@ export default function Workspace({
   >([]);
   const [propertiesOpen, setPropertiesOpen] = useState(true);
 
-  const [savedDocument, setSavedDocument] = useState(initialDocument);
-  const [isSaving, setIsSaving] = useState(false);
-  const [saveError, setSaveError] = useState("");
-  // 통신·서버 오류처럼 다시 시도하면 될 수 있는 실패인지. 400·401·403·404는 아니다.
-  const [saveRetryable, setSaveRetryable] = useState(true);
-  const [hasConflict, setHasConflict] = useState(false);
-  const [conflictBusy, setConflictBusy] = useState(false);
-  const [lastSavedAt, setLastSavedAt] = useState<Date | null>(null);
   const [notice, setNotice] = useState("");
   // 불러오기 직후 넘겨받은 알림(빠진 이미지 등)을 한 번 띄운다.
   useEffect(() => {
@@ -490,51 +307,6 @@ export default function Workspace({
     (playback?.status === "ready" &&
       playback.frames[timelapseIndex]?.document) ||
     workspace;
-  const savingRef = useRef(false);
-  const documentVersionRef = useRef(initialVersion);
-  const unconfirmedSaveRef = useRef<{
-    document: WorkspaceDocument;
-    version: number;
-  } | null>(null);
-  const hasUnsavedChanges = rootDocument !== savedDocument;
-
-  // 자동 저장이 끝나기 전에 닫으면 경고한다. 브라우저에 문서를 저장하지는 않는다.
-  useEffect(() => {
-    if (!hasUnsavedChanges) return;
-    function handleBeforeUnload(event: BeforeUnloadEvent) {
-      event.preventDefault();
-      event.returnValue = true;
-    }
-    window.addEventListener("beforeunload", handleBeforeUnload);
-    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
-  }, [hasUnsavedChanges]);
-
-  // 앱 안 이동(뒤로 가기 포함)으로 편집기를 벗어날 때 남은 변경을 마지막으로 보낸다.
-  const exitSaveRef = useRef({
-    pending: false,
-    document: rootDocument,
-  });
-  useEffect(() => {
-    exitSaveRef.current = {
-      pending: hasUnsavedChanges && !hasConflict && !isSaving,
-      document: rootDocument,
-    };
-  });
-  useEffect(() => {
-    return () => {
-      const { pending, document } = exitSaveRef.current;
-      if (!pending || unconfirmedSaveRef.current) return;
-      void saveWorkspaceDocument(
-        projectId,
-        document,
-        documentVersionRef.current,
-        { keepalive: true },
-      ).catch(() => {
-        // 화면이 이미 사라졌으므로 알릴 곳이 없다. 다음에 열 때 서버 버전이 기준이 된다.
-      });
-    };
-  }, [projectId]);
-
   useEffect(() => {
     if (!notice) return;
     const timer = setTimeout(() => setNotice(""), 6000);
@@ -572,13 +344,10 @@ export default function Workspace({
     setContextMenu(null);
   }
   const [isPanning, setIsPanning] = useState(false); //드래그 상태따라 커서 변경
-  const [spaceHeld, setSpaceHeld] = useState(false);
-  const [ctrlHeld, setCtrlHeld] = useState(false);
   const [cutDraft, setCutDraft] = useState<{
     points: Point[];
     hits: ReadonlySet<string>;
   } | null>(null);
-  const spaceHeldRef = useRef(false);
 
   // 노드 검색. 검색은 문서를 바꾸지 않으므로 실행 취소 이력에 남지 않는다.
   const [searchOpen, setSearchOpen] = useState(false);
@@ -724,6 +493,46 @@ export default function Workspace({
       dispatchHistory({ type: "begin" });
   });
 
+  const {
+    hasUnsavedChanges,
+    isSaving,
+    saveError,
+    hasConflict,
+    conflictBusy,
+    saveStatus,
+    saveWorkspace,
+    loadServerVersion,
+    overwriteServerVersion,
+  } = useWorkspaceSave({
+    projectId,
+    initialDocument,
+    initialVersion,
+    document: rootDocument,
+    gestureRef,
+    isUploading: imageUploads.isUploading,
+  });
+  const { exportAs, exportDocument } = useWorkspaceExport({
+    projectId,
+    projectTitle,
+    document: rootDocument,
+    canvas: workspace,
+    currentCanvas,
+    onNotice: setNotice,
+  });
+  const {
+    addTagToNodes,
+    removeTagFromNodes,
+    recolorTagById,
+    renameTagById,
+    deleteTagById,
+  } = useTagActions({
+    document: rootDocument,
+    path: canvasPath.slice(0, activeDepth),
+    gestureRef,
+    dispatchHistory,
+    onNotice: setNotice,
+  });
+
   useEffect(() => {
     // 아직 움직이지 않아 캡처하지 않은 클릭도 뷰포트 밖에서 놓으면 정리한다.
     function endPendingNodeDrag(event: PointerEvent) {
@@ -805,148 +614,8 @@ export default function Workspace({
     workspace.canvas.infinite,
   ]);
 
-  useEffect(() => {
-    const viewport = viewportRef.current;
-
-    if (!viewport) return;
-
-    function handleWheel(event: WheelEvent) {
-      if (!viewport) return;
-
-      // 입력 영역에서는 텍스트 스크롤을 사용
-      if (event.target instanceof Element && wheelStaysInRegion(event.target))
-        return;
-
-      event.preventDefault();
-
-      // 화면이나 노드를 드래그하는 중에는 확대 축소 안되게
-      if (gestureRef.current) return;
-
-      const rect = viewport.getBoundingClientRect();
-
-      const pointerX = event.clientX - rect.left;
-      const pointerY = event.clientY - rect.top;
-
-      // 휠 이동량 픽셀로 환산
-      const unit =
-        event.deltaMode === WheelEvent.DOM_DELTA_LINE
-          ? 16
-          : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
-            ? rect.height
-            : 1;
-      let delta = event.deltaY * unit;
-
-      // 트랙패드 두 손가락 스크롤과 Shift+휠은 화면 이동, Ctrl+휠·핀치와 마우스 휠은 확대.
-      // 트랙패드는 픽셀 단위로 가로 성분이나 작은·소수 이동량을 함께 보낸다.
-      const trackpadScroll =
-        !event.ctrlKey &&
-        !event.metaKey &&
-        event.deltaMode === WheelEvent.DOM_DELTA_PIXEL &&
-        (event.deltaX !== 0 ||
-          !Number.isInteger(event.deltaY) ||
-          Math.abs(event.deltaY) < 50);
-      if (trackpadScroll || event.shiftKey) {
-        const dx = (event.shiftKey ? event.deltaY : event.deltaX) * unit;
-        const dy = event.shiftKey ? 0 : delta;
-        setCamera((current) => ({
-          ...current,
-          x: current.x - dx,
-          y: current.y - dy,
-        }));
-        return;
-      }
-      // 핀치(ctrlKey)는 이동량이 작으므로 조금 더 민감하게 반응시킨다.
-      if (event.ctrlKey) delta *= 4;
-
-      //부드러운 확대축소
-      const limitedDelta = Math.max(-200, Math.min(delta, 200));
-      const factor = Math.exp(-limitedDelta * 0.002);
-
-      setCamera((current) => {
-        const zoom = Math.max(
-          ZOOM_MIN,
-          Math.min(current.zoom * factor, ZOOM_MAX),
-        );
-
-        if (zoom === current.zoom) return current;
-
-        const canvasX = (pointerX - current.x) / current.zoom;
-        const canvasY = (pointerY - current.y) / current.zoom;
-
-        return {
-          x: pointerX - canvasX * zoom,
-          y: pointerY - canvasY * zoom,
-          zoom,
-        }; //맞춰서 카메라 위치 변경
-      });
-    }
-
-    viewport.addEventListener("wheel", handleWheel, {
-      passive: false,
-    });
-
-    return () => {
-      viewport.removeEventListener("wheel", handleWheel);
-    };
-  }, []);
-
-  // Ctrl을 누르고 있는 동안 포인터를 칼 모양으로 보여 준다.
-  useEffect(() => {
-    function sync(event: KeyboardEvent) {
-      setCtrlHeld(event.ctrlKey);
-    }
-    function reset() {
-      setCtrlHeld(false);
-    }
-    window.addEventListener("keydown", sync);
-    window.addEventListener("keyup", sync);
-    window.addEventListener("blur", reset);
-    return () => {
-      window.removeEventListener("keydown", sync);
-      window.removeEventListener("keyup", sync);
-      window.removeEventListener("blur", reset);
-    };
-  }, []);
-
-  // Space를 누르고 있는 동안 왼쪽 드래그는 화면 이동이 된다(입력 중에는 제외).
-  useEffect(() => {
-    function isTyping(target: EventTarget | null) {
-      return (
-        target instanceof Element &&
-        !!target.closest("input, textarea, select, [contenteditable='true']")
-      );
-    }
-    function down(event: KeyboardEvent) {
-      if (event.code !== "Space" || event.repeat || isTyping(event.target))
-        return;
-      // 노드 밖 버튼과 노드 안 키보드 컨트롤(체크 상자 등)은 스페이스를 직접 받는다.
-      if (
-        event.target instanceof Element &&
-        spaceBelongsToControl(event.target)
-      )
-        return;
-      event.preventDefault();
-      spaceHeldRef.current = true;
-      setSpaceHeld(true);
-    }
-    function up(event: KeyboardEvent) {
-      if (event.code !== "Space") return;
-      spaceHeldRef.current = false;
-      setSpaceHeld(false);
-    }
-    function reset() {
-      spaceHeldRef.current = false;
-      setSpaceHeld(false);
-    }
-    window.addEventListener("keydown", down);
-    window.addEventListener("keyup", up);
-    window.addEventListener("blur", reset);
-    return () => {
-      window.removeEventListener("keydown", down);
-      window.removeEventListener("keyup", up);
-      window.removeEventListener("blur", reset);
-    };
-  }, []);
+  useCanvasWheel(viewportRef, gestureRef, setCamera);
+  const { ctrlHeld, setCtrlHeld, spaceHeld, spaceHeldRef } = useHeldKeys();
 
   function zoomBy(factor: number) {
     const viewport = viewportRef.current;
@@ -2123,22 +1792,7 @@ export default function Workspace({
       return null;
     }
     const rect = viewport.getBoundingClientRect();
-    // 링크 노드는 16:9 영상(480×270)에 제목 바 48px를 더한 크기로 시작한다.
-    const size = {
-      text_node: [320, 220],
-      image_node: [360, 280],
-      canvas_node: [260, 140],
-      link_node: [480, 318],
-      checklist_node: [300, 340],
-    }[type];
-    const width = Math.min(
-      size[0],
-      workspace.canvas.infinite ? 10000 : workspace.canvas.width,
-    );
-    const height = Math.min(
-      size[1],
-      workspace.canvas.infinite ? 10000 : workspace.canvas.height,
-    );
+    const { width, height } = newNodeSize(type, workspace.canvas);
     const centerX = (rect.width / 2 - camera.x) / camera.zoom;
     const centerY = (rect.height / 2 - camera.y) / camera.zoom;
     const offset = (workspace.nodes.length % 6) * 24;
@@ -2161,26 +1815,11 @@ export default function Workspace({
     const y = workspace.canvas.infinite
       ? wanted.y
       : Math.max(0, Math.min(wanted.y, workspace.canvas.height - height));
-    const base = { id: uuidv4(), position: { x, y }, width, height, title: "" };
-    const node: WorkspaceNode =
-      type === "link_node"
-        ? { ...base, type, url: "" }
-        : type === "image_node"
-          ? { ...base, type, image: null }
-          : type === "canvas_node"
-            ? {
-                ...base,
-                type,
-                title: "새 작업 공간",
-                // 새 하위 공간은 지금 공간의 보기 설정(선 모양·점 배경)을 물려받는다.
-                document: inheritViewSettings(
-                  createWorkspace(),
-                  workspace.canvas,
-                ),
-              }
-            : type === "checklist_node"
-              ? { ...base, type, title: "체크리스트", items: [] }
-              : { ...base, type, text: "" };
+    const node = createNode(
+      type,
+      { id: uuidv4(), position: { x, y }, width, height },
+      workspace.canvas,
+    );
     // 체크리스트에서 이어서 만들면 새 노드는 할 일이 된다.
     if (at) {
       const role = roleForConnectedNode(
@@ -2305,15 +1944,8 @@ export default function Workspace({
     const key = canvasKey;
     setTimelapse({ key, state: { status: "loading" } });
     try {
-      const response = await fetch(`/api/projects/${projectId}/history`, {
-        cache: "no-store",
-      });
-      if (!response.ok) throw new Error(String(response.status));
-      const body = (await response.json()) as {
-        history: { baseline: boolean; patch: Patch }[];
-      };
-      const built = buildTimelapseFrames(
-        body.history,
+      const built = await fetchTimelapseFrames(
+        projectId,
         rootDocumentRef.current,
         canvasPath.slice(0, activeDepth),
       );
@@ -2714,189 +2346,6 @@ export default function Workspace({
     writeCanvasPath(path, "push");
   }
 
-  function exportDocument() {
-    const blob = new Blob([JSON.stringify(rootDocument, null, 2)], {
-      type: "application/json",
-    });
-    const url = URL.createObjectURL(blob);
-    const link = window.document.createElement("a");
-    link.href = url;
-    link.download = `${projectTitle.replace(/[\\/:*?"<>|]+/g, "_") || "nono"}.nono.json`;
-    link.click();
-    URL.revokeObjectURL(url);
-  }
-
-  /** 프로젝트 전체(저장 전 편집·이미지 포함)를 .nono 파일로 내려받는다. */
-  async function exportArchive() {
-    const document = rootDocument;
-    const images = new Map<string, Uint8Array>();
-    try {
-      for (const id of referencedImageIds(document)) {
-        const response = await fetch(`/api/projects/${projectId}/images/${id}`);
-        if (!response.ok) throw new Error(String(response.status));
-        images.set(id, new Uint8Array(await response.arrayBuffer()));
-      }
-    } catch {
-      // 이미지가 빠진 백업을 조용히 만들지 않는다.
-      setNotice(
-        "이미지를 받아오지 못해 내보내지 않았어요. 잠시 후 다시 해 주세요.",
-      );
-      return;
-    }
-    const bytes = buildArchive({
-      title: projectTitle,
-      document,
-      images,
-      exportedAt: new Date().toISOString(),
-    });
-    const url = URL.createObjectURL(
-      new Blob([bytes as Uint8Array<ArrayBuffer>], { type: "application/zip" }),
-    );
-    const link = window.document.createElement("a");
-    link.href = url;
-    link.download = archiveFileName(projectTitle);
-    link.click();
-    URL.revokeObjectURL(url);
-  }
-
-  const exportingRef = useRef(false);
-
-  /** 파일 메뉴의 내보내기. .nono는 백업, 나머지는 보여 주거나 옮기는 용도. */
-  async function exportAs(kind: ExportKind) {
-    if (kind === "nono") return exportArchive();
-    if (exportingRef.current) return;
-    exportingRef.current = true;
-    try {
-      if (kind === "png") await exportPng();
-      else await exportReadable(kind);
-    } finally {
-      exportingRef.current = false;
-    }
-  }
-
-  const imageFailure =
-    "이미지를 받아오지 못해 내보내지 않았어요. 잠시 후 다시 해 주세요.";
-
-  /** 지금 열린 캔버스 하나를 PNG로. 하위 캔버스는 카드 모습 그대로. */
-  async function exportPng() {
-    const canvasDoc = workspace;
-    const ids = [
-      ...new Set(
-        canvasDoc.nodes.flatMap((node) =>
-          node.type === "image_node"
-            ? nodeImages(node).map((image) => image.id)
-            : [],
-        ),
-      ),
-    ];
-    let bitmaps: Map<string, ImageBitmap>;
-    try {
-      bitmaps = await fetchImageBitmaps(projectId, ids);
-    } catch {
-      setNotice(imageFailure);
-      return;
-    }
-    let blob: Blob | null;
-    try {
-      blob = await renderCanvasPng({
-        document: canvasDoc,
-        tags: rootDocument.tags ?? [],
-        bitmaps,
-      });
-    } catch {
-      setNotice("PNG를 만들지 못했어요. 다시 해 주세요.");
-      return;
-    } finally {
-      for (const bitmap of bitmaps.values()) bitmap.close();
-    }
-    if (!blob) {
-      setNotice("이 캔버스에는 내보낼 내용이 없어요.");
-      return;
-    }
-    const name = currentCanvas
-      ? `${projectTitle.trim() || "nono"} - ${canvasNodeTitle(currentCanvas)}`
-      : projectTitle;
-    downloadBlob(blob, `${safeFileName(name, "nono")}.png`);
-  }
-
-  /** 프로젝트 전체를 노션용 Markdown zip 또는 제출용 docx로. */
-  async function exportReadable(kind: "markdown" | "docx") {
-    const document = rootDocument;
-    const pngs = new Map<string, DocxImage>();
-    try {
-      const bitmaps = await fetchImageBitmaps(
-        projectId,
-        referencedImageIds(document),
-      );
-      for (const [id, bitmap] of bitmaps) {
-        pngs.set(id, {
-          bytes: await bitmapToPng(bitmap),
-          width: bitmap.width,
-          height: bitmap.height,
-        });
-        bitmap.close();
-      }
-    } catch {
-      setNotice(imageFailure);
-      return;
-    }
-    const outline = buildOutline(document, projectTitle);
-    const name = safeFileName(projectTitle, "nono");
-    if (kind === "markdown") {
-      const bytes = buildMarkdownZip(
-        outline,
-        new Map([...pngs].map(([id, image]) => [id, image.bytes])),
-      );
-      downloadBlob(
-        new Blob([bytes as Uint8Array<ArrayBuffer>], {
-          type: "application/zip",
-        }),
-        `${name}.zip`,
-      );
-    } else {
-      const bytes = buildDocx(outline, pngs);
-      downloadBlob(
-        new Blob([bytes as Uint8Array<ArrayBuffer>], {
-          type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        }),
-        `${name}.docx`,
-      );
-    }
-  }
-
-  function loadServerVersion() {
-    if (
-      window.confirm(
-        "서버 버전을 불러오면 이 화면에서 저장하지 못한 편집 내용은 사라집니다. 계속할까요?",
-      )
-    )
-      window.location.reload();
-  }
-
-  async function overwriteServerVersion() {
-    if (
-      conflictBusy ||
-      !window.confirm(
-        "다른 화면에서 저장한 내용을 지우고 지금 화면의 내용으로 덮어쓸까요?",
-      )
-    )
-      return;
-    setConflictBusy(true);
-    try {
-      const server = await loadWorkspaceDocument(projectId);
-      documentVersionRef.current = server.documentVersion;
-      unconfirmedSaveRef.current = null;
-      setHasConflict(false);
-      await saveWorkspace({ overwrite: true });
-    } catch {
-      setSaveError(
-        "서버 버전을 확인하지 못했습니다. 연결 상태를 확인한 뒤 다시 시도해주세요.",
-      );
-    } finally {
-      setConflictBusy(false);
-    }
-  }
-
   function openCanvas(nodeId: string) {
     if (
       workspace.nodes.some(
@@ -3219,77 +2668,6 @@ export default function Workspace({
   }
 
   /** 이름으로 태그를 찾거나 만들어 지금 공간의 노드들에 붙인다(Undo 한 단계). */
-  function addTagToNodes(nodeIds: string[], name: string) {
-    if (gestureRef.current || !nodeIds.length) return;
-    const created = createOrFindTag(rootDocument, name);
-    if ("error" in created) {
-      setNotice(created.error);
-      return;
-    }
-    const path = canvasPath.slice(0, activeDepth);
-    const preview = attachTag(created.document, path, nodeIds, created.tag.id);
-    if (preview.skipped > 0)
-      setNotice(
-        `노드 ${preview.skipped}개는 태그가 가득 차(${MAX_NODE_TAGS}개) 붙이지 못했어요.`,
-      );
-    // 붙일 자리가 하나도 없으면 새 태그도 만들지 않는다.
-    if (preview.document === created.document) return;
-    dispatchHistory({ type: "commit" });
-    dispatchHistory({
-      type: "change",
-      update: (root) => {
-        const found = createOrFindTag(root, name);
-        if ("error" in found) return root;
-        return attachTag(found.document, path, nodeIds, found.tag.id).document;
-      },
-    });
-  }
-
-  function removeTagFromNodes(nodeIds: string[], tagId: string) {
-    if (gestureRef.current) return;
-    const path = canvasPath.slice(0, activeDepth);
-    dispatchHistory({ type: "commit" });
-    dispatchHistory({
-      type: "change",
-      update: (root) => detachTag(root, path, nodeIds, tagId),
-    });
-  }
-
-  function recolorTagById(tagId: string, color: ConnectionColor) {
-    if (gestureRef.current) return;
-    dispatchHistory({ type: "commit" });
-    dispatchHistory({
-      type: "change",
-      update: (root) => recolorTag(root, tagId, color),
-    });
-  }
-
-  /** 오류 문구를 돌려주거나, 이름을 바꿨으면 null. */
-  function renameTagById(tagId: string, name: string): string | null {
-    if (gestureRef.current) return "드래그를 마친 뒤 다시 시도해주세요.";
-    const result = renameTag(rootDocument, tagId, name);
-    if ("error" in result) return result.error;
-    if (result.document === rootDocument) return null;
-    dispatchHistory({ type: "commit" });
-    dispatchHistory({
-      type: "change",
-      update: (root) => {
-        const next = renameTag(root, tagId, name);
-        return "error" in next ? root : next.document;
-      },
-    });
-    return null;
-  }
-
-  function deleteTagById(tagId: string) {
-    if (gestureRef.current) return;
-    dispatchHistory({ type: "commit" });
-    dispatchHistory({
-      type: "change",
-      update: (root) => deleteTag(root, tagId),
-    });
-  }
-
   function removeNodeImage(nodeId: string) {
     if (gestureRef.current) return;
     dispatchHistory({ type: "commit" });
@@ -3366,113 +2744,11 @@ export default function Workspace({
     setSelectedConnectionId(null);
   }
 
-  async function saveWorkspace({ overwrite = false } = {}) {
-    if (
-      savingRef.current ||
-      gestureRef.current ||
-      (hasConflict && !overwrite) ||
-      !hasUnsavedChanges
-    )
-      return;
-    if (imageUploads.isUploading) {
-      // 자동 저장은 업로드가 끝나면 다시 시도한다.
-      return;
-    }
-    savingRef.current = true;
-    setIsSaving(true);
-    setSaveError("");
-    const documentToSave = rootDocument;
-
-    try {
-      // 응답을 놓친 저장은 사용자 재시도 시에만 서버 상태를 확인한다.
-      const previous = unconfirmedSaveRef.current;
-      if (previous) {
-        const server = await loadWorkspaceDocument(projectId);
-        if (
-          server.documentVersion === previous.version + 1 &&
-          JSON.stringify(server.document) === JSON.stringify(previous.document)
-        ) {
-          documentVersionRef.current = server.documentVersion;
-          setSavedDocument(previous.document);
-          unconfirmedSaveRef.current = null;
-          if (documentToSave === previous.document) return;
-        } else if (server.documentVersion !== previous.version) {
-          throw new WorkspaceSaveError(
-            409,
-            "다른 화면에서 먼저 저장했습니다. 현재 내용은 저장되지 않았습니다. 서버 문서를 확인해주세요.",
-          );
-        }
-      }
-
-      const versionToSave = documentVersionRef.current;
-      unconfirmedSaveRef.current = {
-        document: documentToSave,
-        version: versionToSave,
-      };
-      const version = await saveWorkspaceDocument(
-        projectId,
-        documentToSave,
-        versionToSave,
-      );
-      documentVersionRef.current = version;
-      setSavedDocument(documentToSave);
-      setLastSavedAt(new Date());
-      setSaveRetryable(true);
-      unconfirmedSaveRef.current = null;
-    } catch (error) {
-      if (error instanceof WorkspaceSaveError) {
-        if (error.status >= 400 && error.status < 500)
-          unconfirmedSaveRef.current = null;
-        setHasConflict(error.status === 409);
-        setSaveRetryable(error.status >= 500);
-        setSaveError(error.message);
-      } else {
-        setSaveRetryable(true);
-        setSaveError(
-          "저장하지 못했습니다. 편집 내용은 이 화면에 남아 있고, 잠시 뒤 자동으로 다시 시도합니다.",
-        );
-      }
-    } finally {
-      savingRef.current = false;
-      setIsSaving(false);
-    }
-  }
-
-  useAutosave({
-    document: rootDocument,
-    pending: hasUnsavedChanges && !hasConflict && (!saveError || saveRetryable),
-    failed: !!saveError,
-    save: saveWorkspace,
-    isBusy: () =>
-      savingRef.current || !!gestureRef.current || imageUploads.isUploading,
-  });
-  const saveStatus = isSaving
-    ? "저장 중…"
-    : hasConflict
-      ? "저장 보류 · 충돌"
-      : saveError
-        ? "저장하지 못함"
-        : hasUnsavedChanges
-          ? "편집 중…"
-          : lastSavedAt
-            ? `저장됨 · ${timeFormat.format(lastSavedAt)}`
-            : "모든 변경 사항 저장됨";
-
   const selectedNode =
     selectedNodeIds.length === 1
       ? workspace.nodes.find((node) => node.id === selectedNodeIds[0])
       : undefined;
-  const selectionCount =
-    selectedNodeIds.length + (selectedConnectionId ? 1 : 0);
-  // 축소할 때 점 간격을 24 → 36 → 48 → 72 → 96…으로 늘려 화면에서 점 사이가 18~27px로 유지되게 한다.
-  let gridStep = 24;
-  for (let i = 0; gridStep * camera.zoom < GRID_MIN_SPACING; i++)
-    gridStep *= i % 2 === 0 ? 1.5 : 4 / 3;
-  // 점은 화면 픽셀 기준으로 그린다. 반지름이 1px 아래로 내려가거나 가장자리가 딱 끊기면
-  // 칸 크기가 소수점인 줌에서 점이 픽셀 사이에 걸려 거의 안 보이므로, 최소 크기와 부드러운 가장자리를 둔다.
-  const dotRadius = Math.min(2, Math.max(1.1, camera.zoom));
-  const gridImage = `radial-gradient(circle, ${GRID_DOT_COLOR} ${dotRadius}px, transparent ${dotRadius + 0.9}px)`;
-  const gridTile = `${gridStep * camera.zoom}px ${gridStep * camera.zoom}px`;
+  const { image: gridImage, tile: gridTile } = gridBackground(camera.zoom);
   const showGrid = workspace.canvas.grid !== false;
   const tagsById = new Map(
     (rootDocument.tags ?? []).map((tag) => [tag.id, tag]),
@@ -3520,9 +2796,6 @@ export default function Workspace({
         (connection) => connection.id === selectedConnectionId,
       )
     : undefined;
-  const selectionDescription = selectedConnectionId
-    ? "선택한 연결선 삭제 (X / Delete)"
-    : `선택한 노드 ${selectedNodeIds.length}개 삭제 (X / Delete)`;
 
   return (
     <main
@@ -3553,186 +2826,29 @@ export default function Workspace({
           );
         }}
       />
-      <header
+      <WorkspaceHeader
         inert={!!playback}
-        className="flex min-h-14 shrink-0 flex-wrap items-center gap-3 border-b border-rule bg-white px-4 py-2"
-      >
-        <Link
-          href="/dashboard"
-          onNavigate={(event) => {
-            if (
-              hasUnsavedChanges &&
-              !window.confirm(
-                "저장하지 않은 변경 사항이 있습니다. 프로젝트 목록으로 이동할까요?",
-              )
-            ) {
-              event.preventDefault();
-              return;
-            }
-          }}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-md text-sm text-lichen hover:text-bark focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-moss-deep"
-        >
-          <ArrowLeftIcon />
-          프로젝트 목록
-        </Link>
-
-        <h1
-          className="min-w-0 flex-1 truncate text-sm font-medium"
-          title={currentCanvas ? canvasNodeTitle(currentCanvas) : projectTitle}
-        >
-          {currentCanvas ? canvasNodeTitle(currentCanvas) : projectTitle}
-        </h1>
-
-        <div role="group" aria-label="편집 기록" className="flex gap-1">
-          <button
-            type="button"
-            onClick={undo}
-            disabled={!canUndo}
-            title="실행 취소 (Ctrl+Z)"
-            aria-label="실행 취소"
-            aria-keyshortcuts="Control+Z Meta+Z"
-            className={iconButtonClassName}
-          >
-            <Image
-              src="/icons/undo.png"
-              alt=""
-              aria-hidden="true"
-              width={24}
-              height={24}
-              unoptimized
-              draggable={false}
-              className="pointer-events-none h-5 w-5 object-contain opacity-80 select-none"
-            />
-          </button>
-          <button
-            type="button"
-            onClick={redo}
-            disabled={!canRedo}
-            title="다시 실행 (Ctrl+Shift+Z / Ctrl+Y)"
-            aria-label="다시 실행"
-            aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y"
-            className={iconButtonClassName}
-          >
-            <Image
-              src="/icons/redo.png"
-              alt=""
-              aria-hidden="true"
-              width={24}
-              height={24}
-              unoptimized
-              draggable={false}
-              className="pointer-events-none h-5 w-5 object-contain opacity-80 select-none"
-            />
-          </button>
-          <button
-            type="button"
-            onClick={deleteSelection}
-            disabled={selectionCount === 0}
-            aria-label={
-              selectionCount > 0
-                ? `선택 삭제 (${selectionCount}개)`
-                : "선택 삭제"
-            }
-            title={
-              selectionCount > 0
-                ? selectionDescription
-                : "선택 삭제 (X / Delete)"
-            }
-            aria-keyshortcuts="X Delete Backspace"
-            className={iconButtonClassName}
-          >
-            <Image
-              src="/icons/trash.png"
-              alt=""
-              aria-hidden="true"
-              width={24}
-              height={24}
-              unoptimized
-              draggable={false}
-              className="pointer-events-none h-5 w-5 object-contain opacity-80 select-none"
-            />
-          </button>
-        </div>
-
-        <div
-          role="group"
-          aria-label="확대·축소"
-          className="flex items-center rounded-lg border border-rule bg-white"
-        >
-          <button
-            type="button"
-            onClick={() => zoomBy(0.8)}
-            aria-label="축소"
-            title="축소 (−)"
-            aria-keyshortcuts="Minus"
-            className={zoomButtonClassName}
-          >
-            <MinusIcon />
-          </button>
-          <button
-            type="button"
-            onClick={fitCanvas}
-            title="화면 맞춤 (0)"
-            aria-keyshortcuts="0"
-            className="h-8 min-w-14 px-1 text-xs text-bark-soft tabular-nums hover:bg-mist focus-visible:outline-2 focus-visible:outline-moss-deep"
-          >
-            <span className="sr-only">화면 맞춤, 현재 </span>
-            {Math.round(camera.zoom * 100)}%
-          </button>
-          <button
-            type="button"
-            onClick={() => zoomBy(1.25)}
-            aria-label="확대"
-            title="확대 (+)"
-            aria-keyshortcuts="Plus"
-            className={zoomButtonClassName}
-          >
-            <PlusIcon />
-          </button>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <span
-            role="status"
-            className={`hidden text-xs tabular-nums sm:inline ${saveError || hasConflict ? "text-red-600" : "text-lichen"}`}
-          >
-            {saveStatus}
-          </span>
-          <button
-            type="button"
-            onClick={() => void saveWorkspace()}
-            disabled={
-              isSaving ||
-              imageUploads.isUploading ||
-              hasConflict ||
-              !hasUnsavedChanges
-            }
-            aria-busy={isSaving}
-            title="지금 저장 (Ctrl+S) · 편집을 멈추면 자동으로 저장돼요"
-            aria-keyshortcuts="Control+S Meta+S"
-            className={`${quietButtonClassName} ${isSaving ? "cursor-wait" : "disabled:cursor-not-allowed"} disabled:text-lichen`}
-          >
-            저장
-          </button>
-          <button
-            type="button"
-            onClick={openSearch}
-            aria-label="검색 (Ctrl+F)"
-            title="노드 검색 (Ctrl+F)"
-            aria-keyshortcuts="Control+F Meta+F"
-            aria-pressed={searchOpen}
-            className={iconButtonClassName}
-          >
-            <SearchIcon />
-          </button>
-          <ShortcutHelp buttonClassName={iconButtonClassName} />
-        </div>
-        {saveError && !hasConflict && (
-          <p role="alert" className="w-full text-xs text-red-600">
-            {saveError}
-          </p>
-        )}
-      </header>
+        title={currentCanvas ? canvasNodeTitle(currentCanvas) : projectTitle}
+        hasUnsavedChanges={hasUnsavedChanges}
+        canUndo={canUndo}
+        canRedo={canRedo}
+        onUndo={undo}
+        onRedo={redo}
+        selectedNodeCount={selectedNodeIds.length}
+        connectionSelected={!!selectedConnectionId}
+        onDelete={deleteSelection}
+        zoom={camera.zoom}
+        onZoom={zoomBy}
+        onFit={fitCanvas}
+        saveStatus={saveStatus}
+        saveError={saveError}
+        hasConflict={hasConflict}
+        isSaving={isSaving}
+        isUploading={imageUploads.isUploading}
+        onSave={() => void saveWorkspace()}
+        searchOpen={searchOpen}
+        onSearch={openSearch}
+      />
       {hasConflict && (
         <ConflictPanel
           busy={conflictBusy}
@@ -3742,56 +2858,11 @@ export default function Workspace({
         />
       )}
       {currentCanvas && (
-        <nav
-          aria-label="작업 공간 경로"
-          className="flex shrink-0 items-center gap-3 overflow-x-auto border-b border-rule-soft bg-paper px-4 py-2 text-xs"
-        >
-          <button
-            type="button"
-            onClick={() => navigateCanvas(canvasPath.slice(0, activeDepth - 1))}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-mist px-2.5 py-1.5 font-medium text-bark-soft hover:bg-mist-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-moss-deep"
-          >
-            <ArrowLeftIcon size={14} />
-            상위 작업 공간
-          </button>
-          <ol className="flex shrink-0 items-center gap-2 text-lichen">
-            <li>
-              <button
-                type="button"
-                onClick={() => navigateCanvas([])}
-                title={projectTitle}
-                className="max-w-44 truncate rounded-sm align-middle hover:text-bark focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-moss-deep"
-              >
-                {projectTitle}
-              </button>
-            </li>
-            {trail.map((node, index) => (
-              <li key={node.id} className="flex items-center gap-2">
-                <span aria-hidden="true">/</span>
-                {index === activeDepth - 1 ? (
-                  <span
-                    aria-current="location"
-                    title={canvasNodeTitle(node)}
-                    className="max-w-44 truncate font-medium text-bark"
-                  >
-                    {canvasNodeTitle(node)}
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      navigateCanvas(canvasPath.slice(0, index + 1))
-                    }
-                    title={canvasNodeTitle(node)}
-                    className="max-w-44 truncate rounded-sm hover:text-bark focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-moss-deep"
-                  >
-                    {canvasNodeTitle(node)}
-                  </button>
-                )}
-              </li>
-            ))}
-          </ol>
-        </nav>
+        <CanvasBreadcrumb
+          projectTitle={projectTitle}
+          trail={trail}
+          onNavigate={(depth) => navigateCanvas(canvasPath.slice(0, depth))}
+        />
       )}
       <div className="contents" inert={!!playback}>
         <WorkspaceMenu
@@ -3864,17 +2935,13 @@ export default function Workspace({
               shown.canvas.infinite && showGrid ? gridImage : undefined,
             backgroundSize: gridTile,
             backgroundPosition: `${camera.x}px ${camera.y}px`,
-            cursor: isPanning
-              ? "grabbing"
-              : spaceHeld
-                ? "grab"
-                : cutDraft || (ctrlHeld && tool === "select" && !playback)
-                  ? KNIFE_CURSOR
-                  : connectionDraft || tool === "pen"
-                    ? "crosshair"
-                    : tool === "eraser"
-                      ? "none"
-                      : "default",
+            cursor: canvasCursor({
+              panning: isPanning,
+              spaceHeld,
+              knife: !!cutDraft || (ctrlHeld && tool === "select" && !playback),
+              connecting: !!connectionDraft,
+              tool,
+            }),
           }}
           role="region"
           aria-roledescription="캔버스"
