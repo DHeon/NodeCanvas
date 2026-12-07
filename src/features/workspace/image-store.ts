@@ -1,5 +1,8 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
+import { IMAGE_GRACE_MS, planImageSweep } from "./image-cleanup";
+import { referencedImageIds } from "./project-archive";
+import type { WorkspaceDocument } from "./types";
 
 /**
  * 사진 저장소. 사진을 저장하고 읽고 지우는 코드는 모두 이 파일만 거친다.
@@ -71,6 +74,57 @@ export async function findImageInfo(
     where: { id: { in: imageIds }, projectId, project: { ownerId } },
     select: INFO,
   });
+}
+
+/**
+ * 저장이 끝난 문서를 보고 쓰지 않는 사진을 정리한다. 문서에서 빠진 사진은 빠진 시각을 적고,
+ * 7일(IMAGE_GRACE_MS)이 지나면 지운다. 그 사이 다시 쓰이면 시각을 비운다. 지운 장 수를 돌려준다.
+ */
+export async function sweepProjectImages(
+  projectId: string,
+  document: WorkspaceDocument,
+  now = new Date(),
+): Promise<number> {
+  const assets = await prisma.imageAsset.findMany({
+    where: { projectId },
+    select: { id: true, detachedAt: true },
+  });
+  const plan = planImageSweep(
+    assets,
+    new Set(referencedImageIds(document)),
+    now,
+  );
+  if (plan.reattach.length)
+    await prisma.imageAsset.updateMany({
+      where: { projectId, id: { in: plan.reattach } },
+      data: { detachedAt: null },
+    });
+  if (plan.detach.length)
+    await prisma.imageAsset.updateMany({
+      where: { projectId, id: { in: plan.detach }, detachedAt: null },
+      data: { detachedAt: now },
+    });
+  if (!plan.remove.length) return 0;
+  // 지우는 순간 다시 쓰이기 시작한 사진은 남기도록 빠진 시각을 한 번 더 확인한다.
+  const removed = await prisma.imageAsset.deleteMany({
+    where: {
+      projectId,
+      id: { in: plan.remove },
+      detachedAt: { lt: new Date(now.getTime() - IMAGE_GRACE_MS) },
+    },
+  });
+  return removed.count;
+}
+
+/** 프로젝트에 지금 남아 있는 사진 id(타임랩스에서 지운 사진을 건너뛸 때 쓴다). */
+export async function listProjectImageIds(
+  projectId: string,
+): Promise<string[]> {
+  const assets = await prisma.imageAsset.findMany({
+    where: { projectId },
+    select: { id: true },
+  });
+  return assets.map((asset) => asset.id);
 }
 
 /**
