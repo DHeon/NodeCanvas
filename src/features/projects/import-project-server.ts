@@ -4,6 +4,7 @@ import {
   ImageUploadError,
   normalizeImage,
 } from "@/features/workspace/image-upload-server";
+import { saveImages, type NewImage } from "@/features/workspace/image-store";
 import {
   ArchiveError,
   MAX_ARCHIVE_BYTES,
@@ -68,13 +69,7 @@ export async function importProject(
   if (!parsed.success)
     throw new ArchiveError("파일 안의 문서 형식이 올바르지 않아요.");
 
-  const assets: {
-    id: string;
-    data: Uint8Array<ArrayBuffer>;
-    width: number;
-    height: number;
-    byteLength: number;
-  }[] = [];
+  const assets: (NewImage & { id: string })[] = [];
   const replacements = new Map<string, ImageReference>();
   for (const oldId of referencedImageIds(parsed.data)) {
     const source = archive.images.get(oldId);
@@ -113,8 +108,7 @@ export async function importProject(
           document,
         },
       });
-      for (const asset of assets)
-        await tx.imageAsset.create({ data: { ...asset, projectId } });
+      await saveImages(projectId, assets, tx);
     },
     { timeout: 60_000 },
   );

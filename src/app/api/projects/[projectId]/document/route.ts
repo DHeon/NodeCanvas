@@ -9,6 +9,7 @@ import { walkWorkspaceNodes } from "@/features/workspace/workspace-tree";
 import { nodeImages } from "@/features/workspace/image-gallery";
 import { recordHistory } from "@/features/workspace/history-server";
 import { applySavePatch } from "@/features/workspace/save-patch";
+import { findImageInfo } from "@/features/workspace/image-store";
 import type { WorkspaceDocument } from "@/features/workspace/types";
 
 export const runtime = "nodejs";
@@ -203,14 +204,7 @@ async function imagesBelong(
   );
   const imageIds = [...new Set(images.map((image) => image.id))];
   if (!imageIds.length) return true;
-  const assets = await prisma.imageAsset.findMany({
-    where: {
-      id: { in: imageIds },
-      projectId,
-      project: { ownerId: userId },
-    },
-    select: { id: true, width: true, height: true, byteLength: true },
-  });
+  const assets = await findImageInfo(projectId, userId, imageIds);
   const byId = new Map(assets.map((asset) => [asset.id, asset]));
   return images.every((image) => {
     const asset = byId.get(image.id);
