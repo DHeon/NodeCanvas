@@ -258,7 +258,7 @@ export default function NodeFrame({
         </header>
         {children}
         {/* 축소하면 본문 대신 제목을 크게. 글을 쓰는 동안은 비켜 주고, 입력은 아래 노드가 그대로 받는다. */}
-        {bigLabel && (bigLabel.text || tags.length > 0 || todo) && (
+        {bigLabel && (bigLabel.text || tags.length > 0 || todo || node.date) && (
           <ZoomedOutOverlay node={node} label={bigLabel} tags={tags} />
         )}
         <button

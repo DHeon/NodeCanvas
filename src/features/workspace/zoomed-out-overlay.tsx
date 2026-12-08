@@ -1,6 +1,7 @@
 import type { ComponentType, CSSProperties } from "react";
 import { connectionColor } from "./connection-colors";
 import { CanvasIcon, ChecklistIcon, LinkIcon } from "./icons";
+import { formatNodeDate } from "./node-date";
 import type { TagDefinition, WorkspaceNode } from "./types";
 import { LABEL_LINE_HEIGHT, type ZoomedOutLabel } from "./zoomed-out-label";
 
@@ -25,7 +26,7 @@ type Props = {
 };
 
 /**
- * 축소한 화면에서 노드 본문 대신 보이는 요약: 제목, 할 일 동그라미·종류 아이콘, 태그 색.
+ * 축소한 화면에서 노드 본문 대신 보이는 요약: 제목, 할 일 동그라미·종류 아이콘, 날짜, 태그 색.
  * 태그 색은 왼쪽 안쪽의 막대(태그마다 나눠 칠함)로 보여 멀리서도 묶음이 보인다.
  * 화면용 그림이라 읽기 도구에는 숨기고(노드 aria-label이 같은 내용을 읽는다), 입력도 받지 않는다.
  */
@@ -37,6 +38,22 @@ export default function ZoomedOutOverlay({ node, label, tags }: Props) {
       : TYPE_ICONS[node.type];
   const { padding, stripe, fontSize } = label;
   const glyph = fontSize * 0.82;
+  const dateText =
+    node.date && label.readable ? formatNodeDate(node.date) : null;
+  // 카드에서는 날짜가 제목 아래 한 줄을 쓰므로 제목 줄 수를 하나 줄인다.
+  const titleLines =
+    dateText && !label.caption && label.text
+      ? Math.max(1, label.lines - 1)
+      : label.lines;
+  const date = dateText && (
+    <span
+      data-zoomed-date=""
+      className="shrink-0 text-lichen tabular-nums"
+      style={{ fontSize: fontSize * 0.8, lineHeight: LABEL_LINE_HEIGHT }}
+    >
+      {dateText}
+    </span>
+  );
 
   const stripeParts = tags.slice(0, MAX_STRIPE_PARTS);
   /** 태그마다 나눠 칠한 세로 막대. 카드에서는 왼쪽 안쪽 전체 높이, 띠에서는 글자 높이만큼. */
@@ -57,13 +74,14 @@ export default function ZoomedOutOverlay({ node, label, tags }: Props) {
       </span>
     );
 
-  const title = label.showText && (
+  // 제목이 비어도 할 일 동그라미는 보인다(빈 상자로 남지 않게).
+  const title = label.readable && (label.text || todo) && (
     <span
       className={`line-clamp-1 min-w-0 text-center font-normal tracking-tight text-balance wrap-anywhere break-keep ${todo?.done ? "text-lichen line-through decoration-lichen" : "text-bark"}`}
       style={{
         fontSize,
         lineHeight: LABEL_LINE_HEIGHT,
-        WebkitLineClamp: label.lines,
+        WebkitLineClamp: titleLines,
       }}
     >
       {todo && (
@@ -117,6 +135,7 @@ export default function ZoomedOutOverlay({ node, label, tags }: Props) {
       >
         {stripeBar({ alignSelf: "stretch" })}
         {title}
+        {date}
       </div>
     );
 
@@ -143,6 +162,7 @@ export default function ZoomedOutOverlay({ node, label, tags }: Props) {
         bottom: padding,
       })}
       {title}
+      {date}
     </div>
   );
 }

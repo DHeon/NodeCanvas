@@ -21,6 +21,8 @@ export type ZoomedOutLabel = {
   text: string;
   /** 화면에서 읽을 만한 크기로 글자가 들어가는지. 아니면 글자는 숨긴다. */
   showText: boolean;
+  /** 글자가 화면에서 읽을 만한 크기인지. 제목이 없어도 할 일 동그라미·날짜는 이 기준으로 보인다. */
+  readable: boolean;
   /** 캔버스 좌표 기준 글자 크기. */
   fontSize: number;
   lines: number;
@@ -87,6 +89,7 @@ export function zoomedOutLabel(
   return {
     text,
     showText: !!text && fontSize * zoom >= MIN_SCREEN_FONT,
+    readable: fontSize * zoom >= MIN_SCREEN_FONT,
     fontSize,
     lines: caption
       ? 1
