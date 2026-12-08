@@ -43,5 +43,6 @@ export function createNode(
           }
         : type === "checklist_node"
           ? { ...base, type, title: "체크리스트", items: [] }
-          : { ...base, type, text: "" };
+          : // 새 텍스트 노드는 글이 노드에 꽉 차도록 글자 크기를 자동으로 맞춘다.
+            { ...base, type, text: "", textStyle: { size: "auto" } };
 }
