@@ -221,3 +221,40 @@ test("축소 제목은 카드 가로·세로 가운데에 놓인다(색 막대�
   assert.ok(left && left === right);
   assert.match(overlay, /text-center/);
 });
+
+const thisYear = new Date().getFullYear();
+
+test("제목 없는 할 일 노드도 축소하면 할 일 동그라미가 보인다", () => {
+  const overlay = overlayOf({
+    ...text(""),
+    role: { kind: "todo", done: false },
+  });
+  assert.match(overlay, /data-zoomed-todo="open"/);
+});
+
+test("축소 화면에 날짜가 제목 아래 따로 보인다", () => {
+  const overlay = overlayOf({
+    ...text("출발"),
+    date: { start: `${thisYear}-03-02`, end: `${thisYear}-03-04` },
+  });
+  assert.match(overlay, /출발/);
+  assert.match(overlay, /data-zoomed-date[^>]*>3\/2~3\/4</);
+  assert.doesNotMatch(overlayOf(text("출발")), /data-zoomed-date/);
+});
+
+test("제목이 없어도 날짜만 있으면 축소 화면에 날짜가 보이고, 너무 작으면 숨긴다", () => {
+  const dated = { ...text(""), date: { start: `${thisYear}-03-02` } };
+  assert.match(overlayOf(dated), /data-zoomed-date[^>]*>3\/2</);
+  assert.doesNotMatch(overlayOf(dated, 0.1), /data-zoomed-date/);
+});
+
+test("그림 아래 띠에도 날짜가 붙는다", () => {
+  const image: WorkspaceNode = {
+    ...base,
+    type: "image_node",
+    title: "사진",
+    image: { id: "i", width: 10, height: 10, byteLength: 1 },
+    date: { start: `${thisYear}-03-02` },
+  };
+  assert.match(overlayOf(image), /data-zoomed-date[^>]*>3\/2</);
+});
