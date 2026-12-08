@@ -27,12 +27,17 @@ export type NodeBase = {
   tags?: string[];
   /** 노드의 역할. 없으면 역할 없음. 체크리스트 노드에는 붙지 않는다. */
   role?: NodeRole;
+  /** 날짜 특성. 하루면 start만, 기간이면 end(start보다 늦은 날)도. 없으면 날짜 없음. */
+  date?: NodeDate;
   /** 같은 공간의 그룹 ID. 없으면 그룹 없음. 노드는 한 그룹에만 속한다. */
   groupId?: string;
 };
 
 /** 역할은 나중에 종류가 늘어나도록 kind로 구분한다. */
 export type NodeRole = { kind: "todo"; done: boolean };
+
+/** "YYYY-MM-DD" 날짜. 시간은 아직 넣지 않는다. */
+export type NodeDate = { start: string; end?: string };
 
 /** 프로젝트 공용 태그. 루트 문서에만 목록이 있고 하위 캔버스가 함께 쓴다. */
 export type TagDefinition = {

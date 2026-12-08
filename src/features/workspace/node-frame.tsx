@@ -7,6 +7,7 @@ import {
 } from "react";
 import { CONNECTION_SIDES } from "./connections";
 import TagPeek from "./tag-peek";
+import { formatNodeDate, fullNodeDate } from "./node-date";
 import { zoomedOutLabel } from "./zoomed-out-label";
 import ZoomedOutOverlay from "./zoomed-out-overlay";
 import { startsTitleEdit } from "./keyboard-targets";
@@ -116,7 +117,7 @@ export default function NodeFrame({
   return (
     <article
       tabIndex={-1}
-      aria-label={`${label} 노드: ${node.title.trim() || "제목 없음"}${todo ? (todo.done ? ", 할 일 완료" : ", 할 일") : ""}${tagNames ? `, 태그: ${tagNames}` : ""}${selected ? ", 선택됨" : ""}`}
+      aria-label={`${label} 노드: ${node.title.trim() || "제목 없음"}${todo ? (todo.done ? ", 할 일 완료" : ", 할 일") : ""}${node.date ? `, 날짜 ${fullNodeDate(node.date)}` : ""}${tagNames ? `, 태그: ${tagNames}` : ""}${selected ? ", 선택됨" : ""}`}
       data-node-id={node.id}
       data-search-highlight={highlighted ? "" : undefined}
       data-node-type={node.type}
@@ -243,6 +244,14 @@ export default function NodeFrame({
               className={`min-w-0 flex-1 truncate text-sm font-medium ${node.title && !todo?.done ? "" : "text-lichen"} ${todo?.done ? "line-through decoration-lichen" : ""}`}
             >
               {node.title || placeholder}
+            </span>
+          )}
+          {node.date && (
+            <span
+              title={fullNodeDate(node.date)}
+              className="ml-2 shrink-0 text-xs text-lichen tabular-nums"
+            >
+              {formatNodeDate(node.date)}
             </span>
           )}
           {tags.length > 0 && <TagPeek tags={tags} onLens={onTagLens} />}

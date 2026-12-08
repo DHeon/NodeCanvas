@@ -1,12 +1,20 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type {
   NodeConnection,
+  NodeDate,
   NodeTransformPatch,
   TagDefinition,
   TextNodeContentPatch,
   WorkspaceNode,
 } from "./types";
-import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon } from "./icons";
+import {
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  CloseIcon,
+  PlusIcon,
+  SearchIcon,
+} from "./icons";
+import { addDays, isValidDay, todayDay } from "./node-date";
 import { nodeDisplayName } from "./workspace-tree";
 import { MAX_NODE_IMAGES, nodeImages } from "./image-gallery";
 import TagInput from "./tag-input";
@@ -144,178 +152,138 @@ function ConnectionColorPicker({
   );
 }
 
-const ROLE_OPTIONS = [
-  { value: "none", label: "없음", hint: "역할 없이 쓰는 노드" },
-  { value: "todo", label: "할 일", hint: "체크하고, 체크리스트에 모여요" },
-] as const;
+type TraitKey = "todo" | "date";
+const TRAIT_LABELS: Record<TraitKey, string> = { todo: "할 일", date: "날짜" };
+// 검색할 때 이름 말고도 걸리는 말들.
+const TRAIT_KEYWORDS: Record<TraitKey, string[]> = {
+  todo: ["할일", "todo", "체크", "완료"],
+  date: ["날짜", "date", "기간", "일정"],
+};
+
+function matchesTrait(trait: TraitKey, query: string) {
+  const q = query.replace(/\s+/g, "").toLowerCase();
+  if (!q) return true;
+  return [TRAIT_LABELS[trait], ...TRAIT_KEYWORDS[trait]].some((word) =>
+    word.replace(/\s+/g, "").toLowerCase().includes(q),
+  );
+}
 
 /**
- * 역할 고르기. 위에서 역할을 목록으로 고르고, 고른 역할이 더하는 기능은 그 역할 이름의 칸에 모은다.
- * 체크리스트는 역할을 가질 수 없어 빼고 판단한다.
+ * 특성: 노드에 여러 개 넣을 수 있는 성질(할 일, 날짜). 넣은 특성마다 칸이 생기고 ×로 뺀다.
+ * 여러 노드를 골랐으면 고른 노드 모두에 넣고 뺀다. 체크리스트는 할 일이 될 수 없다.
  */
-function RoleField({
+function TraitsField({
   nodes,
   onRoleChange,
   onTodoDone,
+  onDateChange,
 }: {
   nodes: WorkspaceNode[];
   onRoleChange: (nodeIds: string[], role: "todo" | null) => void;
   onTodoDone: (nodeId: string, done: boolean) => void;
+  onDateChange: (nodeIds: string[], date: NodeDate | null) => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const container = useRef<HTMLDivElement>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [active, setActive] = useState(0);
+  const menu = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const search = useRef<HTMLInputElement>(null);
   const listId = useId();
 
   useEffect(() => {
-    if (!open) return;
+    if (!menuOpen) return;
     function dismiss(event: PointerEvent) {
-      if (
-        event.target instanceof Node &&
-        !container.current?.contains(event.target)
-      )
-        setOpen(false);
+      if (event.target instanceof Node && !menu.current?.contains(event.target))
+        setMenuOpen(false);
     }
     document.addEventListener("pointerdown", dismiss);
-    // 열리면 지금 역할로 포커스를 옮겨 방향키로 바로 고를 수 있게 한다.
-    container.current
-      ?.querySelector<HTMLInputElement>("input:checked, input")
-      ?.focus({ preventScroll: true });
+    search.current?.focus({ preventScroll: true });
     return () => document.removeEventListener("pointerdown", dismiss);
-  }, [open]);
+  }, [menuOpen]);
 
-  const candidates = nodes.filter(canHaveRole);
-  if (candidates.length === 0) return null;
-  const todoCount = candidates.filter(
-    (node) => node.role?.kind === "todo",
-  ).length;
-  const current =
-    todoCount === candidates.length
-      ? "todo"
-      : todoCount === 0
-        ? "none"
-        : "mixed";
-  const ids = candidates.map((node) => node.id);
-  // "완료"는 노드를 하나만 골랐을 때만 보인다(체크리스트가 섞인 여러 선택 제외).
-  const single = nodes.length === 1 ? candidates[0] : null;
-  const currentLabel =
-    current === "mixed"
-      ? "여러 가지"
-      : ROLE_OPTIONS.find((option) => option.value === current)!.label;
+  function openMenu() {
+    setQuery("");
+    setActive(0);
+    setMenuOpen(true);
+  }
 
-  function close() {
-    setOpen(false);
+  function closeMenu() {
+    setMenuOpen(false);
     trigger.current?.focus({ preventScroll: true });
   }
 
+  if (nodes.length === 0) return null;
+  const ids = nodes.map((node) => node.id);
+  const todoCandidates = nodes.filter(canHaveRole);
+  const todoNodes = todoCandidates.filter((node) => node.role?.kind === "todo");
+  const datedNodes = nodes.filter((node) => node.date);
+  const single = nodes.length === 1 ? nodes[0] : null;
+  // 고른 노드의 날짜가 모두 같을 때만 칸에 보여 준다(다르면 비워 두고, 고르면 모두 그 날짜로).
+  const first = nodes[0].date;
+  const sharedDate = nodes.every(
+    (node) =>
+      node.date?.start === first?.start && node.date?.end === first?.end,
+  )
+    ? first
+    : undefined;
+
+  const addable: TraitKey[] = [];
+  if (todoCandidates.length > todoNodes.length) addable.push("todo");
+  if (datedNodes.length < nodes.length) addable.push("date");
+  const results = addable.filter((trait) => matchesTrait(trait, query));
+  const activeIndex = Math.min(active, Math.max(results.length - 1, 0));
+
+  function add(trait: TraitKey) {
+    closeMenu();
+    if (trait === "todo")
+      onRoleChange(
+        todoCandidates.map((node) => node.id),
+        "todo",
+      );
+    else
+      onDateChange(
+        nodes.filter((node) => !node.date).map((node) => node.id),
+        { start: todayDay() },
+      );
+  }
+
+  const partial = (count: number, total: number) =>
+    count < total && (
+      <span className="font-normal text-lichen">
+        {" "}
+        · {total}개 중 {count}개
+      </span>
+    );
+  const removeButton = (label: string, onClick: () => void) => (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={`${label} 특성 빼기`}
+      title="특성 빼기"
+      className="grid h-6 w-6 place-items-center rounded-md text-lichen hover:bg-red-50 hover:text-red-600 focus-visible:outline-2 focus-visible:outline-red-600"
+    >
+      <CloseIcon size={14} />
+    </button>
+  );
+
   return (
-    <>
-      <section className={sectionClass}>
-        <div
-          ref={container}
-          className="relative"
-          onKeyDown={(event) => {
-            if (event.key === "Escape" && open) {
-              event.preventDefault();
-              event.stopPropagation();
-              close();
-            }
-            if (
-              event.key === "Enter" &&
-              open &&
-              event.target instanceof HTMLInputElement
-            ) {
-              event.preventDefault();
-              close();
-            }
-          }}
-        >
-          <h3 id={`${listId}-label`} className={`${headingClass} mb-3`}>
-            역할
-          </h3>
-          <button
-            ref={trigger}
-            type="button"
-            aria-haspopup="true"
-            aria-expanded={open}
-            aria-controls={listId}
-            aria-labelledby={`${listId}-label ${listId}-value`}
-            onClick={() => setOpen((value) => !value)}
-            className="flex w-full items-center justify-between gap-2 rounded-lg border border-rule bg-white px-3 py-2 text-left text-sm text-bark hover:bg-mist focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-moss-deep"
-          >
-            <span
-              id={`${listId}-value`}
-              className={current === "mixed" ? "text-lichen" : ""}
-            >
-              {currentLabel}
-            </span>
-            <ChevronDownIcon
-              size={16}
-              className={`shrink-0 text-lichen transition-transform ${open ? "rotate-180" : ""}`}
-            />
-          </button>
-          {open && (
-            <fieldset
-              id={listId}
-              className="mt-1 rounded-lg border border-rule bg-white p-1 shadow-card"
-            >
-              <legend className="sr-only">역할</legend>
-              {ROLE_OPTIONS.map((option) => {
-                const active = option.value === current;
-                return (
-                  <label
-                    key={option.value}
-                    className={`flex cursor-pointer items-center justify-between gap-3 rounded-md px-3 py-2 has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-moss-deep ${active ? "bg-moss-wash text-bark" : "text-bark-soft hover:bg-mist"}`}
-                  >
-                    <input
-                      type="radio"
-                      name={`${listId}-role`}
-                      value={option.value}
-                      checked={active}
-                      onChange={() =>
-                        onRoleChange(
-                          ids,
-                          option.value === "todo" ? "todo" : null,
-                        )
-                      }
-                      // 방향키로 고를 때도 click이 오므로(detail 0) 실제 마우스 클릭에서만 닫는다.
-                      onClick={(event) => {
-                        if (event.detail > 0) close();
-                      }}
-                      className="sr-only"
-                    />
-                    <span className="min-w-0">
-                      <span className="block text-sm">{option.label}</span>
-                      <span className="block text-xs text-lichen">
-                        {option.hint}
-                      </span>
-                    </span>
-                    {active && (
-                      <svg
-                        width="16"
-                        height="16"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        aria-hidden="true"
-                        className="shrink-0 text-moss-deep"
-                      >
-                        <path d="m5 12 5 5 9-10" />
-                      </svg>
-                    )}
-                  </label>
-                );
-              })}
-            </fieldset>
-          )}
-        </div>
-      </section>
-      {current === "todo" && (
-        <section className={sectionClass}>
-          <h3 className={headingClass}>할 일</h3>
+    <section className={sectionClass}>
+      <h3 className={headingClass}>특성</h3>
+
+      {todoNodes.length > 0 && (
+        <div className="space-y-2 rounded-lg border border-rule bg-white p-3">
+          <div className="flex items-center justify-between gap-2">
+            <h4 className="text-sm font-medium text-bark">
+              할 일{partial(todoNodes.length, todoCandidates.length)}
+            </h4>
+            {removeButton("할 일", () =>
+              onRoleChange(
+                todoNodes.map((node) => node.id),
+                null,
+              ),
+            )}
+          </div>
           {single?.role?.kind === "todo" && (
             <label className="flex items-center gap-2 text-sm text-bark-soft">
               <input
@@ -329,12 +297,199 @@ function RoleField({
               완료
             </label>
           )}
-          <p className={hintClass}>
-            체크리스트 노드에 연결하면 목록에 들어가요.
-          </p>
-        </section>
+        </div>
       )}
-    </>
+
+      {datedNodes.length > 0 && (
+        <div className="space-y-2 rounded-lg border border-rule bg-white p-3">
+          <div className="flex items-center justify-between gap-2">
+            <h4 className="text-sm font-medium text-bark">
+              날짜{partial(datedNodes.length, nodes.length)}
+            </h4>
+            {removeButton("날짜", () =>
+              onDateChange(
+                datedNodes.map((node) => node.id),
+                null,
+              ),
+            )}
+          </div>
+          {sharedDate && (
+            <div
+              role="radiogroup"
+              aria-label="날짜 방식"
+              className="grid grid-cols-2 gap-0.5 rounded-lg bg-mist p-0.5"
+            >
+              {(
+                [
+                  ["하루", false],
+                  ["기간", true],
+                ] as const
+              ).map(([label, range]) => {
+                const selected = Boolean(sharedDate.end) === range;
+                return (
+                  <button
+                    key={label}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    onClick={() => {
+                      if (selected) return;
+                      onDateChange(
+                        ids,
+                        range
+                          ? {
+                              start: sharedDate.start,
+                              end: addDays(sharedDate.start, 1),
+                            }
+                          : { start: sharedDate.start },
+                      );
+                    }}
+                    className={`rounded-md py-1 text-xs focus-visible:outline-2 focus-visible:outline-moss-deep ${
+                      selected
+                        ? "bg-white font-medium text-bark shadow-sm"
+                        : "text-bark-soft hover:text-bark"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          <div className="space-y-2">
+            <input
+              type="date"
+              aria-label="시작 날짜"
+              value={sharedDate?.start ?? ""}
+              onChange={(event) => {
+                const start = event.target.value;
+                if (!isValidDay(start)) return;
+                onDateChange(ids, { start, end: sharedDate?.end });
+              }}
+              className={inputClass}
+            />
+            {sharedDate?.end && (
+              <div className="flex items-center gap-2">
+                <span aria-hidden="true" className="text-lichen">
+                  ~
+                </span>
+                <input
+                  type="date"
+                  aria-label="끝 날짜"
+                  min={sharedDate.start}
+                  value={sharedDate.end}
+                  onChange={(event) => {
+                    const end = event.target.value;
+                    if (!isValidDay(end)) return;
+                    onDateChange(ids, { start: sharedDate.start, end });
+                  }}
+                  className={inputClass}
+                />
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {addable.length > 0 && (
+        <div
+          ref={menu}
+          className="relative"
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && menuOpen) {
+              event.preventDefault();
+              event.stopPropagation();
+              closeMenu();
+            }
+          }}
+        >
+          <button
+            ref={trigger}
+            type="button"
+            aria-haspopup="listbox"
+            aria-expanded={menuOpen}
+            aria-controls={listId}
+            onClick={() => (menuOpen ? setMenuOpen(false) : openMenu())}
+            className={`flex w-full items-center gap-1.5 border border-dashed px-3 py-2 text-sm hover:bg-mist hover:text-bark focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-moss-deep ${
+              menuOpen
+                ? "rounded-t-lg border-moss bg-mist text-bark"
+                : "rounded-lg border-rule text-bark-soft hover:border-moss"
+            }`}
+          >
+            <PlusIcon size={14} />
+            특성 추가
+          </button>
+          {menuOpen && (
+            <div className="absolute inset-x-0 top-full z-10 overflow-hidden rounded-b-lg border border-t-0 border-moss bg-white shadow-card">
+              <label className="flex items-center gap-2 border-b border-rule px-3 py-2 text-lichen">
+                <SearchIcon size={14} />
+                <input
+                  ref={search}
+                  type="text"
+                  role="combobox"
+                  aria-label="특성 검색"
+                  aria-expanded
+                  aria-controls={listId}
+                  aria-autocomplete="list"
+                  aria-activedescendant={
+                    results.length > 0
+                      ? `${listId}-${results[activeIndex]}`
+                      : undefined
+                  }
+                  placeholder="검색…"
+                  value={query}
+                  onChange={(event) => {
+                    setQuery(event.target.value);
+                    setActive(0);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.nativeEvent.isComposing) return;
+                    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                      event.preventDefault();
+                      if (results.length === 0) return;
+                      const step = event.key === "ArrowDown" ? 1 : -1;
+                      setActive(
+                        (activeIndex + step + results.length) % results.length,
+                      );
+                    } else if (event.key === "Enter") {
+                      event.preventDefault();
+                      const trait = results[activeIndex];
+                      if (trait) add(trait);
+                    }
+                  }}
+                  className="min-w-0 flex-1 bg-transparent text-sm text-bark outline-none placeholder:text-lichen"
+                />
+              </label>
+              <ul id={listId} role="listbox" aria-label="특성" className="p-1">
+                {results.map((trait, index) => (
+                  <li
+                    key={trait}
+                    id={`${listId}-${trait}`}
+                    role="option"
+                    aria-selected={index === activeIndex}
+                    onPointerEnter={() => setActive(index)}
+                    onPointerDown={(event) => event.preventDefault()}
+                    onClick={() => add(trait)}
+                    className={`cursor-pointer rounded-md px-3 py-2 text-sm ${
+                      index === activeIndex
+                        ? "bg-moss-wash text-bark"
+                        : "text-bark-soft"
+                    }`}
+                  >
+                    {TRAIT_LABELS[trait]}
+                  </li>
+                ))}
+                {results.length === 0 && (
+                  <li className="px-3 py-2 text-sm text-lichen">
+                    맞는 특성이 없어요
+                  </li>
+                )}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -441,6 +596,7 @@ type PropertiesProps = {
   onTagRecolor: (tagId: string, color: ConnectionColor) => void;
   onRoleChange: (nodeIds: string[], role: "todo" | null) => void;
   onTodoDone: (nodeId: string, done: boolean) => void;
+  onDateChange: (nodeIds: string[], date: NodeDate | null) => void;
 };
 
 /** 선택 노드들의 태그 합집합. 일부에만 있으면 partial. */
@@ -490,6 +646,7 @@ export default function WorkspaceProperties({
   onTagRecolor,
   onRoleChange,
   onTodoDone,
+  onDateChange,
 }: PropertiesProps) {
   const selectedIds = selectedNodes.map((item) => item.id);
   const tagEditor = selectedNodes.length > 0 && (
@@ -588,10 +745,11 @@ export default function WorkspaceProperties({
                   </section>
                 )}
                 {selectionCount > 1 && (
-                  <RoleField
+                  <TraitsField
                     nodes={selectedNodes}
                     onRoleChange={onRoleChange}
                     onTodoDone={onTodoDone}
+                    onDateChange={onDateChange}
                   />
                 )}
               </>
@@ -630,10 +788,11 @@ export default function WorkspaceProperties({
                   <h3 className={headingClass}>태그</h3>
                   {tagEditor}
                 </section>
-                <RoleField
+                <TraitsField
                   nodes={[node]}
                   onRoleChange={onRoleChange}
                   onTodoDone={onTodoDone}
+                  onDateChange={onDateChange}
                 />
                 <section className={sectionClass}>
                   <h3 className={headingClass}>위치 · 크기</h3>

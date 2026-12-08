@@ -1,3 +1,4 @@
+import { fullNodeDate } from "./node-date";
 import { nodeImages } from "./image-gallery";
 import { buildChecklist } from "./checklist";
 import { linkHostLabel } from "./link-embed";
@@ -22,6 +23,8 @@ export type OutlineItem = {
   title: string;
   /** 할 일 역할. inChecklist: 같은 캔버스의 체크리스트 노드와 이어져 그 목록에도 나온다. */
   todo: { done: boolean; inChecklist: boolean } | null;
+  /** 날짜 특성("2026-03-02" 또는 "2026-03-02 ~ 2026-03-04"). 없으면 null. */
+  date: string | null;
   /** 텍스트 노드 본문. */
   text: string;
   /** 링크 노드 주소와, 제목 대신 보일 이름(미리보기 제목·사이트). */
@@ -116,6 +119,7 @@ function section(
               ),
             }
           : null,
+      date: node.date ? fullNodeDate(node.date) : null,
       text: "",
       url: "",
       linkLabel: "",
@@ -188,7 +192,7 @@ export function linkText(item: OutlineItem): string {
 
 /** 내보낼 게 아무것도 없는 노드(빈 텍스트·빈 이미지·주소 없는 링크). */
 export function isEmptyItem(item: OutlineItem): boolean {
-  if (item.title || item.todo) return false;
+  if (item.title || item.todo || item.date) return false;
   switch (item.type) {
     case "text_node":
       return !item.text.trim();

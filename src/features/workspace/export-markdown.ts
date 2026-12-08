@@ -124,6 +124,7 @@ function todoMark(item: OutlineItem) {
 
 function metaLine(item: OutlineItem) {
   const parts: string[] = [];
+  if (item.date) parts.push(`날짜: ${item.date}`);
   if (item.tags.length)
     parts.push(
       `태그: ${item.tags.map((tag) => `#${tag.replace(/\s+/g, "_")}`).join(" ")}`,
