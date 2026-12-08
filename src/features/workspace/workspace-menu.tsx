@@ -211,10 +211,6 @@ export default function WorkspaceMenu({
                     />
                     점 배경 표시
                   </label>
-                  <p className="text-xs leading-5 break-keep text-lichen">
-                    지금 열린 캔버스에만 적용돼요. 하위 캔버스는 각자 따로 정할
-                    수 있어요.
-                  </p>
                 </div>
               )}
               {id === "tags" && (
@@ -253,9 +249,6 @@ export default function WorkspaceMenu({
                       ))}
                     </ul>
                   )}
-                  <p className="text-xs leading-5 break-keep text-lichen">
-                    이름과 색은 이 프로젝트의 모든 캔버스에 함께 바뀌어요.
-                  </p>
                 </div>
               )}
               {id === "edit" && (
@@ -305,13 +298,6 @@ export default function WorkspaceMenu({
                       />
                     </label>
                   </div>
-                  <p className="text-xs leading-5 break-keep text-lichen">
-                    {infinite
-                      ? "경계 없이 이동·배치할 수 있습니다. 화면 맞춤은 노드 전체를 기준으로 합니다."
-                      : "단위: px. 영역을 벗어난 배치는 간격을 유지하며 안으로 이동합니다."}
-                    <br />
-                    바꾼 설정은 자동으로 저장돼요.
-                  </p>
                   {error && (
                     <p role="alert" className="text-xs leading-5 text-red-600">
                       {error}
