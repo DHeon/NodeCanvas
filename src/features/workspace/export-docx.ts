@@ -114,6 +114,15 @@ export function buildDocx(
     if (isLooseTodo(entry)) out.push(paragraph(run(mark + todoLabel(entry))));
     else if (title) out.push(heading(mark + title, level));
     else if (entry.todo) out.push(paragraph(run(`${mark}할 일`, "<w:b/>")));
+    if (entry.date)
+      out.push(
+        paragraph(
+          run(
+            `날짜: ${entry.date}`,
+            `<w:color w:val="5F6B58"/><w:sz w:val="20"/>`,
+          ),
+        ),
+      );
     switch (entry.type) {
       case "text_node":
         for (const block of paragraphs(entry.text))

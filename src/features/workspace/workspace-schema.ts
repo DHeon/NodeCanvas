@@ -4,6 +4,7 @@ import type { WorkspaceDocument } from "./types";
 import { getConnectionKey, MAX_CONNECTIONS } from "./connections";
 import { CONNECTION_COLOR_KEYS } from "./connection-colors";
 import { MAX_NODE_TAGS, MAX_PROJECT_TAGS, TAG_NAME_PATTERN } from "./tags";
+import { isValidDay } from "./node-date";
 import { MAX_CHECKLIST_ITEM_LENGTH, MAX_CHECKLIST_ITEMS } from "./checklist";
 import { MAX_GROUP_TITLE_LENGTH, MAX_GROUPS_PER_CANVAS } from "./groups";
 import {
@@ -75,6 +76,20 @@ const nodeBaseSchema = z.strictObject({
     .optional(),
   role: z
     .strictObject({ kind: z.literal("todo"), done: z.boolean() })
+    .optional(),
+  date: z
+    .strictObject({
+      start: z
+        .string()
+        .refine(isValidDay, { message: "날짜가 올바르지 않습니다." }),
+      end: z
+        .string()
+        .refine(isValidDay, { message: "끝 날짜가 올바르지 않습니다." })
+        .optional(),
+    })
+    .refine((date) => date.end === undefined || date.end > date.start, {
+      message: "끝 날짜는 시작 날짜보다 늦어야 합니다.",
+    })
     .optional(),
   groupId: z.uuid().optional(),
 });

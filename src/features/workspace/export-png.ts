@@ -17,6 +17,7 @@ import {
   nodeImages,
 } from "./image-gallery";
 import { linkHostLabel, parseYouTube } from "./link-embed";
+import { formatNodeDate } from "./node-date";
 import {
   fitTextSize,
   lineHeightFor,
@@ -371,6 +372,19 @@ function drawNode(
       ctx.fillText(extraLabel, dotX + 2, y + HEADER / 2);
     }
   }
+  // 날짜는 화면처럼 태그 점 왼쪽에 작게 쓴다.
+  let dateWidth = 0;
+  if (node.date) {
+    const dateLabel = formatNodeDate(node.date);
+    ctx.font = `12px ${fonts.sans}`;
+    dateWidth = ctx.measureText(dateLabel).width + 8;
+    ctx.fillStyle = C.lichen;
+    ctx.fillText(
+      dateLabel,
+      x + width - 16 - tagsWidth - dateWidth + 8,
+      y + HEADER / 2,
+    );
+  }
   const placeholder =
     node.type === "text_node" ? "제목" : nodeTypeLabel[node.type];
   const title =
@@ -380,7 +394,7 @@ function drawNode(
   const titleText = fit(
     ctx,
     title || placeholder,
-    x + width - 16 - tagsWidth - titleX,
+    x + width - 16 - tagsWidth - dateWidth - titleX,
   );
   ctx.fillText(titleText, titleX, y + HEADER / 2);
   if (todo?.done) {

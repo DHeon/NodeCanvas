@@ -35,6 +35,7 @@ import {
   peekImportNotice,
 } from "@/features/projects/import-project-button";
 import { roleForConnectedNode, setRole, setTodoDone } from "./roles";
+import { setNodeDate } from "./node-date";
 import { copiesNodes, hasSelectedText } from "./keyboard-targets";
 import {
   addChecklistItem,
@@ -3332,6 +3333,11 @@ export default function Workspace({
               )
             }
             onTodoDone={toggleTodoNode}
+            onDateChange={(nodeIds, date) =>
+              applyDocumentChange((root, path) =>
+                setNodeDate(root, path, nodeIds, date),
+              )
+            }
             onReturnToCanvas={() =>
               viewportRef.current?.focus({ preventScroll: true })
             }
