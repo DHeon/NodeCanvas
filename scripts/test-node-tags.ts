@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
-import { chooseTagToSubmit } from "../src/features/workspace/tag-input";
+import {
+  chooseTagToSubmit,
+  quickTags,
+} from "../src/features/workspace/tag-input";
 import { createWorkspace } from "../src/features/workspace/create-workspace";
 import type {
   TagDefinition,
@@ -286,4 +289,46 @@ test("tag input Enter submits typed text unless a suggestion was chosen", () => 
   assert.equal(chooseTagToSubmit("ui", [build, gui], null), "ui");
   assert.equal(chooseTagToSubmit("ui", [build, gui], 1), "GUI");
   assert.equal(chooseTagToSubmit("ui", [], 3), "ui");
+});
+
+test("quick tags list unapplied tags, most used first, creation order on ties", () => {
+  const make = (id: string) => ({ id, name: "t" + id, color: "moss" as const });
+  const all = ["a", "b", "c", "d", "e"].map(make);
+  const usage = new Map([
+    ["a", 1],
+    ["b", 5],
+    ["c", 5],
+    ["e", 2],
+  ]);
+  // 노드에 이미 붙은 태그(일부에만 붙은 것 포함)는 칩 줄에 다시 보이지 않는다.
+  const applied = [
+    { tag: all[2], partial: false },
+    { tag: all[0], partial: true },
+  ];
+  assert.deepEqual(
+    quickTags(all, applied, usage).map((t) => t.id),
+    ["b", "e", "d"],
+  );
+  assert.deepEqual(
+    quickTags(all, [], usage).map((t) => t.id),
+    ["b", "c", "e", "a", "d"],
+  );
+});
+
+test("quick tags put tags attached in this session first, newest first", () => {
+  const make = (id: string, name: string) => ({
+    id,
+    name,
+    color: "moss" as const,
+  });
+  const all = [make("a", "Trip"), make("b", "food"), make("c", "cafe")];
+  const usage = new Map([
+    ["b", 9],
+    ["c", 3],
+  ]);
+  // 최근 붙인 이름은 대소문자를 가리지 않고, 목록에 없는 이름은 무시한다.
+  assert.deepEqual(
+    quickTags(all, [], usage, ["cafe", "gone", "trip"]).map((t) => t.id),
+    ["c", "a", "b"],
+  );
 });

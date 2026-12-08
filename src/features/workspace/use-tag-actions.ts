@@ -1,6 +1,6 @@
 "use client";
 
-import type { Dispatch, RefObject } from "react";
+import { useState, type Dispatch, type RefObject } from "react";
 import type { ConnectionColor } from "./connection-colors";
 import {
   attachTag,
@@ -8,6 +8,7 @@ import {
   deleteTag,
   detachTag,
   MAX_NODE_TAGS,
+  normalizeTagName,
   recolorTag,
   renameTag,
 } from "./tags";
@@ -31,6 +32,10 @@ export function useTagActions({
   dispatchHistory,
   onNotice,
 }: TagActionsOptions) {
+  // 이번 편집에서 붙인 태그 이름(최근 것부터). 저장하지 않아 새로고침하면 비워진다.
+  // 새 태그는 붙일 때 ID가 새로 정해지므로 이름(대소문자 무시)으로 기억한다.
+  const [recentTags, setRecentTags] = useState<string[]>([]);
+
   function addTagToNodes(nodeIds: string[], name: string) {
     if (gestureRef.current || !nodeIds.length) return;
     const created = createOrFindTag(rootDocument, name);
@@ -45,6 +50,10 @@ export function useTagActions({
       );
     // 붙일 자리가 하나도 없으면 새 태그도 만들지 않는다.
     if (preview.document === created.document) return;
+    const recentName = (normalizeTagName(name) ?? name).toLowerCase();
+    setRecentTags((names) =>
+      [recentName, ...names.filter((item) => item !== recentName)].slice(0, 20),
+    );
     dispatchHistory({ type: "commit" });
     dispatchHistory({
       type: "change",
@@ -101,6 +110,7 @@ export function useTagActions({
   }
 
   return {
+    recentTags,
     addTagToNodes,
     removeTagFromNodes,
     recolorTagById,

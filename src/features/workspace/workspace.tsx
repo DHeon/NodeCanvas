@@ -520,6 +520,7 @@ export default function Workspace({
     onNotice: setNotice,
   });
   const {
+    recentTags,
     addTagToNodes,
     removeTagFromNodes,
     recolorTagById,
@@ -3317,6 +3318,8 @@ export default function Workspace({
             selectedConnection={selectedConnection}
             onConnectionColor={setConnectionColor}
             tags={rootDocument.tags ?? []}
+            tagUsage={countTagUsage(rootDocument)}
+            recentTags={recentTags}
             selectedNodes={workspace.nodes.filter((item) =>
               selectedNodeIds.includes(item.id),
             )}

@@ -431,6 +431,10 @@ type PropertiesProps = {
   onReturnToCanvas: () => void;
   /** 프로젝트 태그 목록과 지금 선택한 노드들(여러 개일 수 있음). */
   tags: TagDefinition[];
+  /** 태그 ID → 그 태그를 단 노드 수. */
+  tagUsage: ReadonlyMap<string, number>;
+  /** 이번 편집에서 붙인 태그 이름(최근 것부터). */
+  recentTags: readonly string[];
   selectedNodes: WorkspaceNode[];
   onTagAdd: (nodeIds: string[], name: string) => void;
   onTagRemove: (nodeIds: string[], tagId: string) => void;
@@ -478,6 +482,8 @@ export default function WorkspaceProperties({
   onConnectionColor,
   onReturnToCanvas,
   tags,
+  tagUsage,
+  recentTags,
   selectedNodes,
   onTagAdd,
   onTagRemove,
@@ -489,6 +495,8 @@ export default function WorkspaceProperties({
   const tagEditor = selectedNodes.length > 0 && (
     <TagInput
       allTags={tags}
+      usage={tagUsage}
+      recent={recentTags}
       applied={appliedTags(selectedNodes, tags)}
       onAdd={(name) => onTagAdd(selectedIds, name)}
       onFill={(tagId) => {
