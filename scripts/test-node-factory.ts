@@ -57,6 +57,18 @@ test("종류마다 빈 노드를 만들고, 만든 문서는 저장 조건을 �
   assert.equal(titles.text_node, "");
 });
 
+test("새 텍스트 노드의 글자 크기는 자동이다", () => {
+  const canvas = createWorkspace().canvas;
+  const node = createNode(
+    "text_node",
+    { id: randomUUID(), position: { x: 0, y: 0 }, width: 320, height: 220 },
+    canvas,
+  );
+  assert.equal(node.type, "text_node");
+  if (node.type !== "text_node") return;
+  assert.deepEqual(node.textStyle, { size: "auto" });
+});
+
 test("새 하위 캔버스는 지금 공간의 선 모양·점 배경 설정을 물려받는다", () => {
   const parent = createWorkspace().canvas;
   parent.lineStyle = "orthogonal";
