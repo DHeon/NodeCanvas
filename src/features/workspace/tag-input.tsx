@@ -13,6 +13,10 @@ type AppliedTag = { tag: TagDefinition; partial: boolean };
 
 type TagInputProps = {
   allTags: TagDefinition[];
+  /** 태그 ID → 그 태그를 단 노드 수. 빠른 태그 칩의 순서를 정한다. */
+  usage: ReadonlyMap<string, number>;
+  /** 이번 편집에서 붙인 태그 이름(최근 것부터). 빠른 태그 칩 맨 앞에 온다. */
+  recent: readonly string[];
   applied: AppliedTag[];
   onAdd: (name: string) => void;
   onFill: (tagId: string) => void;
@@ -21,6 +25,34 @@ type TagInputProps = {
 };
 
 const MAX_SUGGESTIONS = 8;
+/** 입력칸 아래에 처음 보이는 빠른 태그 칩 수. 나머지는 "+N"으로 펼친다. */
+const QUICK_TAG_COUNT = 8;
+
+/**
+ * 눌러서 바로 붙일 태그: 선택한 노드에 아직 없는 태그.
+ * 이번 편집에서 붙인 태그(recent, 최근 것부터)가 먼저, 나머지는 많이 쓴 순서(같으면 만든 순서).
+ */
+export function quickTags(
+  allTags: readonly TagDefinition[],
+  applied: readonly AppliedTag[],
+  usage: ReadonlyMap<string, number>,
+  recent: readonly string[] = [],
+): TagDefinition[] {
+  const appliedIds = new Set(applied.map((item) => item.tag.id));
+  const recentRank = new Map(
+    recent.map((name, index) => [name.toLowerCase(), index]),
+  );
+  const rank = (tag: TagDefinition) =>
+    recentRank.get(tag.name.toLowerCase()) ?? Infinity;
+  return allTags
+    .filter((tag) => !appliedIds.has(tag.id))
+    .map((tag, index) => ({ tag, index, count: usage.get(tag.id) ?? 0 }))
+    .sort(
+      (a, b) =>
+        rank(a.tag) - rank(b.tag) || b.count - a.count || a.index - b.index,
+    )
+    .map((item) => item.tag);
+}
 
 /** Enter로 붙일 이름: 방향키로 후보를 고른 경우에만 후보, 아니면 입력한 그대로. */
 export function chooseTagToSubmit(
@@ -34,6 +66,8 @@ export function chooseTagToSubmit(
 /** 붙은 태그 칩 + 자동완성 입력 + 칩 색 바꾸기. 하나·여러 노드 선택에서 함께 쓴다. */
 export default function TagInput({
   allTags,
+  usage,
+  recent,
   applied,
   onAdd,
   onFill,
@@ -44,6 +78,7 @@ export default function TagInput({
   // 방향키로 후보를 고르기 전에는 아무 후보도 활성화하지 않는다(Enter = 입력한 이름).
   const [active, setActive] = useState<number | null>(null);
   const [paletteFor, setPaletteFor] = useState<string | null>(null);
+  const [showAllQuick, setShowAllQuick] = useState(false);
   const listId = useId();
 
   const query = value.trim().replace(/^#+/, "").toLowerCase();
@@ -59,6 +94,9 @@ export default function TagInput({
         .slice(0, MAX_SUGGESTIONS)
     : [];
   const paletteTag = applied.find((item) => item.tag.id === paletteFor)?.tag;
+  // 글자를 치는 동안에는 아래 후보 목록이 대신하므로 빠른 칩을 숨긴다.
+  const quick = query ? [] : quickTags(allTags, applied, usage, recent);
+  const shownQuick = showAllQuick ? quick : quick.slice(0, QUICK_TAG_COUNT);
 
   function submit(name: string) {
     if (!name.trim()) return;
@@ -225,6 +263,40 @@ export default function TagInput({
           </ul>
         )}
       </div>
+
+      {shownQuick.length > 0 && (
+        <ul className="flex flex-wrap gap-1.5" aria-label="눌러서 붙일 태그">
+          {shownQuick.map((tag) => (
+            <li key={tag.id}>
+              <button
+                type="button"
+                onClick={() => onAdd(tag.name)}
+                title={`${tag.name} 태그 붙이기`}
+                className="flex items-center gap-1.5 rounded-full border border-dashed border-rule px-2 py-1 text-xs text-bark-soft hover:border-moss hover:bg-mist hover:text-bark focus-visible:outline-2 focus-visible:outline-moss-deep"
+              >
+                <span
+                  aria-hidden="true"
+                  className="h-2 w-2 rounded-full"
+                  style={{ backgroundColor: connectionColor(tag.color).value }}
+                />
+                {tag.name}
+              </button>
+            </li>
+          ))}
+          {quick.length > QUICK_TAG_COUNT && (
+            <li>
+              <button
+                type="button"
+                onClick={() => setShowAllQuick((value) => !value)}
+                aria-expanded={showAllQuick}
+                className="rounded-full px-2 py-1 text-xs text-lichen hover:bg-mist hover:text-bark focus-visible:outline-2 focus-visible:outline-moss-deep"
+              >
+                {showAllQuick ? "접기" : `+${quick.length - QUICK_TAG_COUNT}`}
+              </button>
+            </li>
+          )}
+        </ul>
+      )}
     </div>
   );
 }
