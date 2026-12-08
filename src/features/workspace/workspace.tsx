@@ -77,7 +77,7 @@ import {
 } from "./connection-colors";
 import WorkspaceProperties from "./workspace-properties";
 import useImageUploads from "./use-image-uploads";
-import { fitNodeSize, replaceNodeImage, transformNode } from "./node-transform";
+import { fitNodeSize, replaceNodeImage } from "./node-transform";
 import {
   addNodeImages,
   MAX_NODE_IMAGES,
@@ -170,7 +170,6 @@ import type {
   WorkspaceNode,
   ImageNode,
   ImageReference,
-  NodeTransformPatch,
   TextNodeContentPatch,
   WorkspaceDocument,
 } from "./types";
@@ -2645,11 +2644,6 @@ export default function Workspace({
     void linkPreviews.load(nodeId, url, canvasPath.slice(0, activeDepth));
   }
 
-  function updateNodeTransform(nodeId: string, patch: NodeTransformPatch) {
-    if (!gestureRef.current)
-      setWorkspace((current) => transformNode(current, nodeId, patch));
-  }
-
   function updateTextStyle(nodeId: string, patch: TextStyle) {
     if (gestureRef.current) return;
     dispatchHistory({ type: "commit" });
@@ -3290,7 +3284,6 @@ export default function Workspace({
         )}
         <div className="contents" inert={!!playback}>
           <WorkspaceProperties
-            infinite={!!workspace.canvas.infinite}
             open={propertiesOpen}
             node={selectedNode}
             selectionCount={selectedNodeIds.length}
@@ -3301,7 +3294,6 @@ export default function Workspace({
             }
             onToggle={() => setPropertiesOpen((open) => !open)}
             onChange={updateTextNode}
-            onTransform={updateNodeTransform}
             onEditStart={beginTextEdit}
             onEditEnd={endTextEdit}
             onChooseImage={chooseImage}

@@ -2,7 +2,6 @@ import { useEffect, useId, useRef, useState } from "react";
 import type {
   NodeConnection,
   NodeDate,
-  NodeTransformPatch,
   TagDefinition,
   TextNodeContentPatch,
   WorkspaceNode,
@@ -499,78 +498,13 @@ const sectionClass = "space-y-3 border-t border-rule-soft pt-5";
 const headingClass = "text-xs font-semibold text-bark-soft";
 const hintClass = "text-xs leading-5 break-keep text-lichen";
 
-function NumberField({
-  label,
-  value,
-  onCommit,
-  onEditStart,
-  onEditEnd,
-  onReturnToCanvas,
-}: {
-  label: string;
-  value: number;
-  onCommit: (value: number) => void;
-  onEditStart: () => void;
-  onEditEnd: () => void;
-  onReturnToCanvas: () => void;
-}) {
-  const [draft, setDraft] = useState(String(Math.round(value * 100) / 100));
-  const cancelled = useRef(false);
-  const dirty = useRef(false);
-  return (
-    <label className="flex min-w-0 items-center gap-2 text-xs text-lichen">
-      <span className="w-4 shrink-0">{label}</span>
-      <input
-        aria-label={`노드 ${label}`}
-        type="number"
-        step="1"
-        value={draft}
-        className={inputClass}
-        onFocus={() => {
-          cancelled.current = false;
-          dirty.current = false;
-          onEditStart();
-        }}
-        onChange={(event) => {
-          dirty.current = true;
-          setDraft(event.target.value);
-        }}
-        onBlur={() => {
-          const next = Number(draft);
-          if (
-            dirty.current &&
-            !cancelled.current &&
-            draft.trim() &&
-            Number.isFinite(next)
-          )
-            onCommit(next);
-          setDraft(String(Math.round(value * 100) / 100));
-          onEditEnd();
-        }}
-        onKeyDown={(event) => {
-          if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-          if (event.key === "Enter" || event.key === "Escape") {
-            event.preventDefault();
-            event.stopPropagation();
-            cancelled.current = event.key === "Escape";
-            event.currentTarget.blur();
-            onReturnToCanvas();
-          }
-        }}
-      />
-    </label>
-  );
-}
-
 type PropertiesProps = {
-  infinite: boolean;
   open: boolean;
   node: WorkspaceNode | undefined;
   selectionCount: number;
   uploading: boolean;
   onToggle: () => void;
   onChange: (nodeId: string, patch: TextNodeContentPatch) => void;
-  onTransform: (nodeId: string, patch: NodeTransformPatch) => void;
   onEditStart: () => void;
   onEditEnd: () => void;
   onChooseImage: (nodeId: string) => void;
@@ -616,14 +550,12 @@ function appliedTags(nodes: WorkspaceNode[], tags: TagDefinition[]) {
 }
 
 export default function WorkspaceProperties({
-  infinite,
   open,
   node,
   selectionCount,
   uploading,
   onToggle,
   onChange,
-  onTransform,
   onEditStart,
   onEditEnd,
   onChooseImage,
@@ -731,8 +663,8 @@ export default function WorkspaceProperties({
               <>
                 <p className="text-sm leading-6 break-keep text-lichen">
                   {selectionCount > 1
-                    ? `노드 ${selectionCount}개를 선택했어요. 방향키로 함께 옮기거나 Ctrl+D로 복제할 수 있어요. 제목·크기를 바꾸려면 하나만 선택하세요.`
-                    : "노드를 선택하면 제목·위치·태그를 여기서 바꿀 수 있어요."}
+                    ? `노드 ${selectionCount}개를 선택했어요. 방향키로 함께 옮기거나 Ctrl+D로 복제할 수 있어요. 제목을 바꾸려면 하나만 선택하세요.`
+                    : "노드를 선택하면 제목·태그·특성을 여기서 바꿀 수 있어요."}
                 </p>
                 {selectionCount > 1 && tagEditor && (
                   <section className={sectionClass}>
@@ -794,37 +726,6 @@ export default function WorkspaceProperties({
                   onTodoDone={onTodoDone}
                   onDateChange={onDateChange}
                 />
-                <section className={sectionClass}>
-                  <h3 className={headingClass}>위치 · 크기</h3>
-                  <div className="grid grid-cols-2 gap-3">
-                    {(
-                      [
-                        ["X", node.position.x, "x"],
-                        ["Y", node.position.y, "y"],
-                        ["W", node.width, "width"],
-                        ["H", node.height, "height"],
-                      ] as const
-                    ).map(([label, value, field]) => (
-                      <NumberField
-                        key={`${node.id}:${field}:${value}`}
-                        label={label}
-                        value={value}
-                        onEditStart={onEditStart}
-                        onEditEnd={onEditEnd}
-                        onReturnToCanvas={onReturnToCanvas}
-                        onCommit={(next) =>
-                          onTransform(node.id, { [field]: next })
-                        }
-                      />
-                    ))}
-                  </div>
-                  <p className={hintClass}>
-                    Enter로 적용, Esc로 취소.{" "}
-                    {infinite
-                      ? "무한 캔버스는 음수 좌표도 쓸 수 있어요."
-                      : "캔버스 범위 안으로 맞춰져요."}
-                  </p>
-                </section>
                 {node.type === "text_node" ? (
                   <>
                     <TextStyleSection
